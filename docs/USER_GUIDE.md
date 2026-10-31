@@ -5,7 +5,9 @@ bigger a block, the more space it uses. You can zoom into any folder, see what e
 move what you don't need to the Trash.
 
 **DiskMap never changes your files.** The only thing it can do to them is Move to Trash, and it
-always asks first. You can put anything back from the Trash in Finder.
+always asks first. You can put anything back from the Trash in Finder. Besides that, it can remove
+Time Machine's local snapshots to free space, again only when you ask (see
+[Freeing space macOS holds](#freeing-space-macos-holds)).
 
 ## Contents
 
@@ -60,7 +62,7 @@ When the map shows a whole disk, it has extra blocks beside the disk's contents:
 | Block | What it is |
 |---|---|
 | **Free Space** (black) | Space the disk has free. |
-| **Not Scanned** (grey) | Space the disk says is in use but the scan couldn't see. Double-click it to find out why (see [Seeing everything](#seeing-everything)). |
+| **Not Scanned** (grey) | Space the disk says is in use but the scan couldn't see. Point at it for the likely causes: unreadable folders, Time Machine snapshots and purgeable space. Double-click it for the list of folders (see [Seeing everything](#seeing-everything)). |
 | **macOS System** (slate) | The startup disk's sealed system volume, which holds macOS itself. Shown for the startup disk only. |
 
 The **status bar** at the bottom says when the scan was made, how many files it found, how much
@@ -161,6 +163,26 @@ to see:
 
 Some space always stays unseen, even as an administrator. Snapshots, purgeable space and the space
 the file system uses for itself aren't files, so no scan can list them.
+
+### Freeing space macOS holds
+
+When the disk is nearly full, much of what's left in **Not Scanned** is often space macOS is
+holding for itself. The Not Scanned panel has two buttons under **Free up space**:
+
+- **Free Snapshot Space…** removes the disk's local Time Machine snapshots. Time Machine takes one
+  every hour and keeps them for about a day, so you can get back files changed or deleted since.
+  Each holds the space of those files, which no scan can see. Removing them is what macOS does
+  itself when space runs low; DiskMap just does it now. DiskMap asks first, and macOS may ask for
+  an administrator's password. Afterwards, Free Space grows and Not Scanned shrinks.
+  - You lose those hourly restore points on this disk.
+  - Backups on your Time Machine backup disks aren't touched.
+- **Open Storage Settings…** opens System Settings ▸ General ▸ Storage. There, macOS's own tools
+  can free other purgeable space: iCloud files kept on this Mac too, downloads Apple's apps can
+  fetch again, and so on.
+
+Purgeable space is safe to free, since macOS frees it on its own whenever something needs room.
+You only need to free it early for something that checks for free space before starting, such as
+some installers.
 
 ## The ignore list
 

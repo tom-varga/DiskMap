@@ -8,7 +8,7 @@ still to come.
 ```
 src/diskmap/
   cli.py            Click: gui / scan / top / volumes / access, and the hidden scan-worker
-  finder.py         Show in Finder, Open, Move to Trash (the only change ever made)
+  finder.py         Show in Finder, Open, Move to Trash (one of the two changes ever made)
   settings.py       Settings: the ignore list, as JSON in Application Support
   units.py          size and count formatting
   layout/
@@ -269,6 +269,18 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 ## Access
 
 See "Seeing everything" in `docs/PLAN.md`.
+
+- **Free Snapshot Space** (`unseen.thin_snapshots`) runs `tmutil thinlocalsnapshots MOUNT
+  CAPACITY 4`: urgency 4, asking for as much as the volume holds, so macOS removes snapshots
+  oldest first, as when space runs low.
+  - **As root if needed:** if tmutil refuses as the user, it runs again through
+    `access.run_as_admin` with its own password prompt text.
+  - **Measuring what it freed:** APFS frees the space over a few seconds, so free space is polled
+    until it has held steady for 2 s, up to 15 s.
+  - **Not yet run on a real Mac.** Whether it needs root, and how long the space takes to come
+    back, are still to be seen.
+  - **Tests:** a guard in `conftest.py` fails any test whose `subprocess.run` would remove
+    snapshots, even inside an osascript command.
 
 - **The admin scan** (`access.AdminScan`) runs `python -B -m diskmap scan-worker` as root through
   `osascript … with administrator privileges`. `-B` stops root writing `.pyc` files into the

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
@@ -29,7 +31,7 @@ from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
 from . import colours
 from .hover_card import DELAY_MS, HoverCard, icon_for
-from .items import Item, describe, item_for
+from .items import Card, Item, describe, item_for
 
 STYLE = tm.Style(header=15.0, pad=2.0, min_side=4.0)
 _FOLD = 7.0  # size of a file tile's folded corner
@@ -86,6 +88,8 @@ class MapView(QWidget):
         self._relayout.timeout.connect(self._invalidate)
         # The hover card: shown shortly after the mouse reaches the map, then kept up to date.
         self.card = HoverCard(self)
+        #: Makes the hover card for an item. The window replaces it to explain Not Scanned.
+        self.describe: Callable[[Item], Card] = describe
         self._card_timer = QTimer(self, singleShot=True, interval=DELAY_MS)
         self._card_timer.timeout.connect(self._show_card)
         self._mouse = QPoint()
@@ -199,7 +203,7 @@ class MapView(QWidget):
         if box is None or self.tree is None:
             return
         item = item_for(box, self.tree)
-        self.card.show_card(describe(item), icon_for(box, item), self._mouse)
+        self.card.show_card(self.describe(item), icon_for(box, item), self._mouse)
 
     def hide_card(self) -> None:
         """Hide the hover card, and cancel one that's about to appear."""

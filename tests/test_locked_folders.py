@@ -137,6 +137,11 @@ def window(qtbot, sample: Path, locked: list[Path]) -> MainWindow:
 def test_locked_folders_button(qtbot, window: MainWindow, sample: Path, locked, monkeypatch):
     assert window.locked_button.isVisibleTo(window)
     assert window.act_admin_locked.text() == "Scan 2 Locked Folders as Administrator…"
+    xs = [
+        b.mapTo(window, b.rect().topLeft()).x()
+        for b in (window.rescan_button, window.locked_button, window.admin_button)
+    ]
+    assert xs == sorted(xs)  # Rescan, then the locked folders, then the full admin rescan
     window.map.set_top(window.tree.find(str(sample / "docs")))  # zoomed in: stays there
     before = window.tree.root.count
     seen = []

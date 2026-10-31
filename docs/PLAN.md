@@ -146,7 +146,7 @@ dialog.
 | Topic | Decision |
 |---|---|
 | App type | Python desktop app (PySide6), not sandboxed, not on the App Store. Unsigned except for a local signing certificate (see "Seeing everything"). |
-| Your files | **Never modified.** The only change the app can make is **Move to Trash**, after a confirmation. Nothing is deleted outright. |
+| Your files | **Never modified.** The only change the app can make to files is **Move to Trash**, after a confirmation. Nothing is deleted outright. Separately, **Free Snapshot Space** can remove local Time Machine snapshots, also after a confirmation (decided 2026-10-31: running low on space is a main reason to open DiskMap). |
 | What "size" means | Space actually allocated on disk, not the file's logical length. Sparse files such as Docker's VM disk then show what they really use. A preference switches to logical size. |
 | Hard links | Counted once, at the first path found. |
 | Volume boundaries | A scan never crosses into another mounted volume. `/Volumes/Extreme Pro` is scanned on its own. |

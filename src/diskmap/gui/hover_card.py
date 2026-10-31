@@ -121,7 +121,6 @@ class HoverCard(QFrame):
         self.title.setFont(font)
         self.note = QLabel()
         self.note.setWordWrap(True)
-        self.note.setFixedWidth(_NOTE_WIDTH)
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(12, 10, 14, 10)
         self._grid.setHorizontalSpacing(10)
@@ -157,11 +156,18 @@ class HoverCard(QFrame):
                 metrics = value.fontMetrics()
                 value.setText(metrics.elidedText(v, Qt.TextElideMode.ElideMiddle, widest))
         self._grid.removeWidget(self.note)
-        if card.note:
-            self.note.setText(card.note)
-            self._grid.addWidget(self.note, len(self._keys) + 1, 0, 1, 2)
-        self.note.setVisible(bool(card.note))
+        self.note.hide()
         self.adjustSize()
+        if card.note:
+            # As wide as the lines above, or _NOTE_WIDTH if they're narrower. A wrapped label in a
+            # top-level window isn't given the height its lines need, so it's set here.
+            margins = self._grid.contentsMargins()
+            width = max(_NOTE_WIDTH, self.width() - margins.left() - margins.right())
+            self.note.setText(card.note)
+            self.note.setFixedSize(width, self.note.heightForWidth(width))
+            self._grid.addWidget(self.note, len(self._keys) + 1, 0, 1, 2)
+            self.note.show()
+            self.adjustSize()
         self.move_to(at)
         self.show()
         self.raise_()

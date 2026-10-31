@@ -34,7 +34,7 @@ from ..scan.tree import Dir, Tree
 from ..settings import Settings
 from ..units import fmt_count, fmt_size
 from .home import HomePage
-from .items import Item, status_text, title
+from .items import Card, Item, describe, describe_unseen, status_text, title
 from .jobs import STATUS_ERROR, JobContext, JobRunner
 from .map_view import MapView
 from .preferences import PreferencesDialog
@@ -64,6 +64,10 @@ def _admin_job(ctx: JobContext, scan: access.AdminScan) -> Tree:
 
 def _admin_folders_job(ctx: JobContext, scan: access.AdminFolderScan) -> list[Tree] | None:
     return scan.run()
+
+
+def _thin_job(ctx: JobContext, mount_point: str) -> unseen.Thinned:
+    return unseen.thin_snapshots(mount_point)
 
 
 def _load_job(ctx: JobContext, path: Path) -> Tree | None:
@@ -114,6 +118,9 @@ class MainWindow(QMainWindow):
         self._rescanning: Dir | None = None
         #: Folders of the scan shown that only an administrator can read, and the ones being read.
         self._locked: list[Dir] = []
+        #: Every folder the scan shown couldn't read, and the Not Scanned report with its time.
+        self._denied: list[Dir] = []
+        self._unseen: tuple[float, unseen.Unseen | None] | None = None
         self._filling: list[Dir] | None = None
         self.preview = QuickLook()
         self._return_to: QWidget | None = None
@@ -124,6 +131,7 @@ class MainWindow(QMainWindow):
         self._help: QDialog | None = None
 
         self.map = MapView()
+        self.map.describe = self._describe
         self.map.topChanged.connect(self._show_location)
         self.map.hoverChanged.connect(self._show_item)
         self.map.selectionChanged.connect(self._on_selection)
@@ -148,8 +156,8 @@ class MainWindow(QMainWindow):
         self.rescan_button = QToolButton()
         self.admin_button = QToolButton()
         self.locked_button = QToolButton()
-        bar.addWidget(self.locked_button)
         bar.addWidget(self.rescan_button)
+        bar.addWidget(self.locked_button)
         bar.addWidget(self.admin_button)
         self.map_page = QWidget()
         layout = QVBoxLayout(self.map_page)
@@ -216,7 +224,7 @@ class MainWindow(QMainWindow):
         self.act_admin = a("Rescan as Administrator…", None, self.admin_scan)
         self.act_admin_locked = a(LOCKED_TEXT, None, self.admin_scan_locked)
         self.act_stop = a("Stop Scan", "Ctrl+.", self.stop_scan)
-        self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin, self.act_admin_locked, self.act_stop])  # fmt: skip
+        self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin_locked, self.act_admin, self.act_stop])  # fmt: skip
 
         self.act_home = a("Home", "Ctrl+Shift+H", self.go_home)
         self.act_back = a("Back", "Ctrl+[", self.go_back)
@@ -452,6 +460,10 @@ class MainWindow(QMainWindow):
             return
         if job_id == "save":
             return
+        if job_id == "thin":
+            assert isinstance(payload, unseen.Thinned)
+            self._snapshots_thinned(payload)
+            return
         if job_id == "admin-locked":
             if payload is not None:
                 assert isinstance(payload, list)
@@ -482,8 +494,9 @@ class MainWindow(QMainWindow):
         self._update_actions()
         if self._unsaved and job_id != "save":
             self._save()
-        # After a save the status bar still says what changed; just keep the summary up to date.
-        self.show_summary(show=job_id != "save")
+        # After a save, or freeing snapshot space, the status bar still says what happened; just
+        # keep the summary up to date.
+        self.show_summary(show=job_id not in ("save", "thin"))
 
     def show_tree(self, tree: Tree) -> None:
         """Show a scan's result."""
@@ -808,16 +821,64 @@ class MainWindow(QMainWindow):
         self._dialog = dialog
         dialog.open()
 
+    def _describe(self, item: Item) -> Card:
+        """Make the hover card for ``item``, explaining the Not Scanned block when it's that."""
+        if item.kind != tm.UNSEEN or self.tree is None:
+            return describe(item)
+        # Kept for half a minute: the snapshot count and purgeable space change slowly.
+        if self._unseen is None or time.monotonic() - self._unseen[0] > 30:
+            self._unseen = (time.monotonic(), unseen.explain(self.tree, self._denied))
+        report = self._unseen[1]
+        return describe(item) if report is None else describe_unseen(item, report, self.root_name)
+
+    def thin_snapshots(self) -> None:
+        """Remove the scanned volume's local Time Machine snapshots, after asking."""
+        tree = self.tree
+        vol = volumes.scanned_volume(tree.real_root) if tree is not None else None
+        if vol is None or self.runner.is_running():
+            return
+        held = f" (up to {fmt_size(self._space.unseen)})" if self._space else ""
+        answer = QMessageBox.question(
+            self,
+            "Free Snapshot Space",
+            f"Remove the local Time Machine snapshots on {self.root_name}?\n\n"
+            f"This frees the space they hold{held}, as macOS does by itself when space runs "
+            "low. You lose the hourly restore points kept on this disk; backups on your backup "
+            "disks aren't touched.\n\nmacOS may ask for an administrator's password.",
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.info.setText("Removing local Time Machine snapshots…")
+        self.runner.start(
+            "thin", f"thin snapshots on {vol.mount_point}", _thin_job, vol.mount_point
+        )
+        self._update_actions()
+
+    def _snapshots_thinned(self, done: unseen.Thinned) -> None:
+        self._unseen = None
+        self._apply_view()  # Free Space grows and Not Scanned shrinks
+        removed = ""
+        if done.before is not None and done.after is not None:
+            removed = (
+                f"Removed {fmt_count(done.before - done.after, 'snapshot')} of {done.before}. "
+            )
+        message = f"{removed}{fmt_size(done.freed)} more is free now."
+        self.info.setText(message)
+        QMessageBox.information(self, "Free Snapshot Space", message)
+
     def show_unseen(self) -> None:
         """Explain the space this scan of a whole volume couldn't see."""
         if self.tree is None:
             return
-        report = unseen.explain(self.tree)
+        report = unseen.explain(self.tree, self._denied)
         if report is None:
             return
         dialog = UnseenDialog(report, self.root_name, self)
         dialog.adminRequested.connect(self.admin_scan)
         dialog.lockedRequested.connect(self.admin_scan_locked)
+        dialog.thinRequested.connect(self.thin_snapshots)
         self._dialog = dialog
         dialog.open()
 
@@ -874,6 +935,7 @@ class MainWindow(QMainWindow):
         if tree is None:
             self._summary = ""
             self._locked = []
+            self._denied = []
             if show:
                 self.info.setText("")
             self._update_actions()
@@ -888,7 +950,8 @@ class MainWindow(QMainWindow):
             parts.append(f"{fmt_size(tree.root.size - vol.used)} counted more than once (clones)")
         elif vol is not None:
             parts.append(f"{fmt_size(vol.used - tree.root.size)} not seen")
-        denied = tree.denied()
+        denied = self._denied = tree.denied()
+        self._unseen = None
         self._locked = access.locked(denied)
         if denied:
             parts.append(f"{fmt_count(len(denied), 'folder')} couldn't be read")

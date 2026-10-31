@@ -137,18 +137,23 @@ def _applescript_string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def admin_script(command: list[str]) -> str:
+def admin_script(command: list[str], prompt: str = ADMIN_PROMPT) -> str:
     """Return the AppleScript that runs ``command`` as root after the macOS password prompt."""
     return (
         f"do shell script {_applescript_string(shlex.join(command))} "
-        f"with prompt {_applescript_string(ADMIN_PROMPT)} with administrator privileges"
+        f"with prompt {_applescript_string(prompt)} with administrator privileges"
     )
 
 
-def run_as_admin(command: list[str]) -> subprocess.CompletedProcess[str]:
-    """Run ``command`` as root through osascript, which asks for the password first."""
+def run_as_admin(
+    command: list[str], prompt: str = ADMIN_PROMPT
+) -> subprocess.CompletedProcess[str]:
+    """Run ``command`` as root through osascript, which asks for the password first.
+
+    ``prompt`` is shown in the password dialog, saying what the password is for.
+    """
     return subprocess.run(
-        ["osascript", "-e", admin_script(command)], capture_output=True, text=True
+        ["osascript", "-e", admin_script(command, prompt)], capture_output=True, text=True
     )
 
 

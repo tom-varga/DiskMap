@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import errno
 import subprocess
 from pathlib import Path
@@ -154,7 +155,7 @@ def test_double_click_not_scanned_explains(qtbot, whole_volume, sample: Path, mo
         snapshots=3,
         purgeable=50_000,
     )
-    monkeypatch.setattr(unseen, "explain", lambda tree: report)
+    monkeypatch.setattr(unseen, "explain", lambda tree, denied=None: report)
     monkeypatch.setattr(access, "full_disk_access", lambda: False)
     w = MainWindow()
     qtbot.addWidget(w)
@@ -227,3 +228,178 @@ def test_purgeable_is_measured():
     vol = volumes.volume_for("/")
     value = unseen.purgeable(vol.mount_point, vol.available)
     assert value is None or value >= 0
+
+
+def test_not_scanned_card_explains_why(qtbot, whole_volume, sample: Path, monkeypatch):
+    report = unseen.Unseen(
+        volume=fake_volume(1_000_000),
+        found=700_000,
+        unseen=300_000,
+        denied=[("/private/var/db", errno.EPERM), ("/Library/Bluetooth", errno.EPERM)],
+        snapshots=23,
+        purgeable=50_000,
+    )
+    calls = []
+    monkeypatch.setattr(unseen, "explain", lambda tree, denied=None: calls.append(denied) or report)
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.resize(1000, 700)
+    w.show()
+    w.open_path(str(sample))
+    qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)
+    box = next(b for b in w.map.ensure_layout().children if b.kind == tm.UNSEEN)
+    card = w.map.describe(items.item_for(box, w.tree))
+    rows = dict(card.rows)
+    assert rows["Volume"] == "sample uses 1.0 MB; the scan found 700.0 KB"  # the name shown
+    assert rows["Unreadable"] == "2 folders, all blocked by macOS privacy protection"
+    assert rows["Snapshots"] == "23 local Time Machine snapshots"
+    assert rows["Purgeable"] == "about 50.0 KB"
+    assert "changed and deleted files" in card.note and "Double-click" in card.note
+    assert "Administrator" not in card.note  # nothing an administrator could open
+    w.map.describe(items.item_for(box, w.tree))
+    assert len(calls) == 1 and calls[0] is w._denied  # reused, without walking the tree again
+    folder = next(b for b in w.map.ensure_layout().walk() if b.name == "docs")
+    assert "Full Path" in dict(w.map.describe(items.item_for(folder, w.tree)).rows)
+
+
+def test_not_scanned_card_wording():
+    item = items.Item(tm.UNSEEN, None, -1, "Not Scanned", 300, "", "", 0)  # type: ignore[arg-type]
+    locked = [("/a", errno.EACCES), ("/b", errno.EACCES)]
+    u = unseen.Unseen(fake_volume(1000), 700, 300, locked, None, None)
+    card = items.describe_unseen(item, u, "Fake HD")
+    assert dict(card.rows)["Unreadable"] == "2 folders, all readable only by an administrator"
+    assert "Scan Locked Folders as Administrator" in card.note
+    assert "Snapshots" not in dict(card.rows) and "Purgeable" not in dict(card.rows)
+    mixed = unseen.Unseen(fake_volume(1000), 700, 300, [*locked, ("/c", errno.EPERM)], 0, 0)
+    assert dict(items.describe_unseen(item, mixed, "Fake HD").rows)["Unreadable"] == (
+        "3 folders, 1 blocked by macOS privacy protection; 2 readable only by an administrator"
+    )
+    clear = unseen.Unseen(fake_volume(1000), 700, 300, [], None, None)
+    card = items.describe_unseen(item, clear, "Fake HD")
+    assert "Unreadable" not in dict(card.rows) and card.note.endswith("Double-click for more.")
+
+
+# Freeing snapshot space
+
+
+class FakeMac:
+    """Stands in for tmutil, osascript and the volume's free space."""
+
+    def __init__(self, monkeypatch, snapshots: int, user_allowed: bool = True) -> None:
+        self.snapshots = snapshots
+        self.user_allowed = user_allowed
+        self.free = 1_000
+        self.commands: list[list[str]] = []
+        self.prompts: list[str] = []
+        monkeypatch.setattr(unseen, "SETTLE_STEP", 0.01)
+        monkeypatch.setattr(unseen.subprocess, "run", self.run)
+        monkeypatch.setattr(unseen, "volume_for", self.volume)
+
+    def volume(self, path: str) -> volumes.Volume:
+        return volumes.Volume(path, "Fake HD", "apfs", "/dev/x", 9_000, self.free, 5_000, 0)
+
+    def run(self, command, *args, **kwargs):
+        self.commands.append(command)
+        if command[1] == "listlocalsnapshots":
+            lines = [f"com.apple.TimeMachine.{i}.local" for i in range(self.snapshots)]
+            return subprocess.CompletedProcess(command, 0, "Snapshots:\n" + "\n".join(lines), "")
+        if not self.user_allowed:
+            return subprocess.CompletedProcess(command, 1, "", "requires root")
+        self.thin()
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def thin(self) -> None:
+        self.snapshots, self.free = 0, self.free + 4_000
+
+    def admin(self, command, prompt):
+        self.prompts.append(prompt)
+        self.commands.append(command)
+        self.thin()
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+def test_thinning_snapshots(monkeypatch):
+    mac = FakeMac(monkeypatch, snapshots=23)
+    done = unseen.thin_snapshots("/System/Volumes/Data")
+    assert done == unseen.Thinned(before=23, after=0, freed=4_000)
+    thin = mac.commands[1]
+    assert thin == ["tmutil", "thinlocalsnapshots", "/System/Volumes/Data", "9000", "4"]
+
+
+def test_thinning_asks_for_a_password_if_needed(monkeypatch):
+    mac = FakeMac(monkeypatch, snapshots=3, user_allowed=False)
+    done = unseen.thin_snapshots("/", as_admin=mac.admin)
+    assert done.after == 0 and done.freed == 4_000
+    assert mac.prompts == [unseen.THIN_PROMPT]
+
+
+def test_thinning_failures(monkeypatch):
+    FakeMac(monkeypatch, snapshots=3, user_allowed=False)
+
+    def cancelled(command, prompt):
+        return subprocess.CompletedProcess(command, 1, "", "User canceled. (-128)")
+
+    with pytest.raises(access.AdminScanCancelled):
+        unseen.thin_snapshots("/", as_admin=cancelled)
+
+    def refused(command, prompt):
+        return subprocess.CompletedProcess(command, 1, "", "Failed to thin snapshots")
+
+    with pytest.raises(OSError, match="Failed to thin"):
+        unseen.thin_snapshots("/", as_admin=refused)
+
+
+def test_tests_cant_remove_real_snapshots():
+    with pytest.raises(AssertionError, match="remove snapshots"):
+        subprocess.run(["tmutil", "thinlocalsnapshots", "/", "1", "4"])
+
+
+def test_free_snapshot_space_button(qtbot, whole_volume, sample: Path, monkeypatch):
+    report = unseen.Unseen(fake_volume(1_000_000), 700_000, 300_000, [], 23, 50_000)
+    dialog = UnseenDialog(report, "Fake HD")
+    qtbot.addWidget(dialog)
+    assert dialog.thin_button.parent() is not None and dialog.storage_button.parent() is not None
+    assert not dialog.thin_button.autoDefault() and not dialog.thin_button.isDefault()
+    with qtbot.waitSignal(dialog.thinRequested):
+        dialog.thin_button.click()
+    none = UnseenDialog(dataclasses.replace(report, snapshots=0), "Fake HD")
+    qtbot.addWidget(none)
+    assert none.thin_button.parent() is None  # nothing to free
+    assert none.storage_button.parent() is not None
+
+
+@pytest.mark.parametrize("answer", ["Yes", "Cancel"])
+def test_freeing_snapshot_space_from_the_window(
+    qtbot, whole_volume, sample: Path, monkeypatch, answer
+):
+    from PySide6.QtWidgets import QMessageBox
+
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.resize(1000, 700)
+    w.show()
+    w.open_path(str(sample))
+    qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)
+    monkeypatch.setattr(volumes, "scanned_volume", lambda real: fake_volume(1_000_000))
+    asked, thinned = [], []
+    button = getattr(QMessageBox.StandardButton, answer)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or button)
+
+    def fake_thin(mount_point):
+        thinned.append(mount_point)
+        return unseen.Thinned(before=23, after=0, freed=5_000_000_000)
+
+    monkeypatch.setattr(unseen, "thin_snapshots", fake_thin)
+    monkeypatch.setattr(
+        unseen, "space", lambda tree: unseen.Space(free=900_000, unseen=1_000, system=100_000)
+    )
+    w.thin_snapshots()
+    qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)
+    assert "Remove the local Time Machine snapshots on sample?" in asked[0]
+    if answer == "Cancel":
+        assert thinned == []
+        return
+    assert thinned == ["/"]
+    assert w.info.text() == "Removed 23 snapshots of 23. 5.0 GB more is free now."
+    free = next(b for b in w.map.ensure_layout().children if b.kind == tm.FREE)
+    assert free.size == 900_000  # the blocks beside the scan are worked out again

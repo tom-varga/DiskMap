@@ -329,6 +329,28 @@ def test_hover_card_goes_away(qtbot, window: MainWindow):
     assert not card.isVisible()
 
 
+def test_hover_card_fits_a_long_note(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from diskmap.gui.hover_card import HoverCard, swatch
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    card = HoverCard(host)
+    plain = items.Card("a.bin", [("Size", "1 KB"), ("Full Path", "/a.bin")])
+    card.show_card(plain, swatch(tm.FREE), QPoint(0, 0))  # first a card without a note
+    short = card.height()
+    note = "\n".join(["A sentence long enough to wrap on a narrow card, then some more."] * 6)
+    rows = [("Size", "1 GB"), ("Volume", "Macintosh HD uses 861.0 GB; the scan found 772.2 GB")]
+    card.show_card(items.Card("Not Scanned", rows, note), swatch(tm.UNSEEN), QPoint(0, 0))
+    label = card.note
+    assert label.height() >= label.heightForWidth(label.width())  # every line shows
+    assert label.geometry().bottom() < card.height()
+    assert label.width() > 360  # as wide as the card's lines
+    card.show_card(plain, swatch(tm.FREE), QPoint(0, 0))
+    assert not label.isVisible() and card.height() == short  # and back again
+
+
 def test_hover_card_icons(window: MainWindow):
     from diskmap.gui import colours
     from diskmap.gui.hover_card import file_icon, folder_icon, icon_for, swatch

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -42,3 +43,16 @@ def _no_modals(monkeypatch: pytest.MonkeyPatch) -> None:
     # The static convenience dialogs run their own C++ event loop, which the
     # exec() patch above doesn't reach. Default: cancelled.
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: ""))
+
+
+@pytest.fixture(autouse=True)
+def _no_snapshot_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any test that would really remove Time Machine snapshots, directly or as root."""
+    real_run = subprocess.run
+
+    def guarded(command, *args, **kwargs):
+        if any("localsnapshots" in str(part) and "list" not in str(part) for part in command):
+            raise AssertionError(f"a test tried to remove snapshots: {command}")
+        return real_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", guarded)

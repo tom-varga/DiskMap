@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..scan import access
+from ..scan import access, unseen
 from ..scan.unseen import Unseen
 from ..units import fmt_count, fmt_size
 
@@ -26,8 +27,7 @@ from ..units import fmt_count, fmt_size
 def summary_html(u: Unseen, name: str) -> str:
     """Explain ``u`` in a few sentences and a list of causes."""
     causes = []
-    privacy = sum(1 for _, err in u.denied if access.why_denied(err).startswith("blocked"))
-    owner = len(u.denied) - privacy
+    privacy, owner = u.blocked, u.locked
     if u.denied:
         parts = []
         if privacy:
@@ -63,12 +63,14 @@ def summary_html(u: Unseen, name: str) -> str:
 
 
 class UnseenDialog(QDialog):
-    """Explains the Not Scanned block, and offers the ways to see more."""
+    """Explains the Not Scanned block, and offers the ways to see more and to free space."""
 
     #: Rescan as an administrator.
     adminRequested = Signal()
     #: Read just the folders only an administrator can, as root.
     lockedRequested = Signal()
+    #: Remove local Time Machine snapshots to free their space.
+    thinRequested = Signal()
 
     def __init__(self, u: Unseen, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -113,9 +115,39 @@ class UnseenDialog(QDialog):
             buttons.addButton(self.locked_button, role)
         buttons.addButton(self.admin_button, role)
 
+        self.thin_button = QPushButton("Free Snapshot Space…")
+        self.thin_button.setToolTip(
+            "Remove the local Time Machine snapshots, as macOS does when space runs low. "
+            "Backups on your backup disks aren't touched."
+        )
+        self.thin_button.clicked.connect(self._thin)
+        self.storage_button = QPushButton("Open Storage Settings…")
+        self.storage_button.setToolTip(
+            "System Settings ▸ General ▸ Storage, where macOS's own tools free space."
+        )
+        self.storage_button.clicked.connect(unseen.open_storage_settings)
+        # Return closes the panel: it must never start one of these by accident.
+        for button in (
+            self.fda_button,
+            self.admin_button,
+            self.locked_button,
+            self.thin_button,
+            self.storage_button,
+        ):
+            button.setAutoDefault(False)
+        close = buttons.button(QDialogButtonBox.StandardButton.Close)
+        close.setDefault(True)
+        free_row = QHBoxLayout()
+        free_row.addWidget(QLabel("Free up space:"))
+        if u.snapshots:
+            free_row.addWidget(self.thin_button)
+        free_row.addWidget(self.storage_button)
+        free_row.addStretch(1)
+
         box = QVBoxLayout(self)
         box.addWidget(self.text)
         box.addWidget(self.folders, 1)
+        box.addLayout(free_row)
         box.addWidget(buttons)
 
     def _admin(self) -> None:
@@ -125,3 +157,7 @@ class UnseenDialog(QDialog):
     def _locked(self) -> None:
         self.accept()
         self.lockedRequested.emit()
+
+    def _thin(self) -> None:
+        self.accept()
+        self.thinRequested.emit()

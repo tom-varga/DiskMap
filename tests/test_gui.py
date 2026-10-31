@@ -110,8 +110,10 @@ def test_unreadable_saved_scan_falls_back_to_scanning(qtbot, window: MainWindow,
     path.parent.mkdir(parents=True)
     path.write_bytes(b"junk")
     window.open_path(str(sample))
+    # The scan starts just after the failed load ends, so the window is briefly idle in between.
+    qtbot.waitUntil(lambda: window.tree is not None, timeout=10_000)
     wait_idle(qtbot, window)
-    assert window.tree is not None and window.tree.root.count == 7
+    assert window.tree.root.count == 7
 
 
 def test_stopping_a_scan_keeps_the_previous_map(

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ..layout import treemap as tm
 from ..scan.tree import Dir, Tree, join
+from ..scan.unseen import Unseen
 from ..units import fmt_count, fmt_size
 
 
@@ -157,3 +158,51 @@ def describe(item: Item) -> Card:
         rows.append(("Modified", _when(item.mtime)))
     rows.append(("Full Path" if item.is_single else "In", item.path))
     return Card(title(item), rows)
+
+
+def describe_unseen(item: Item, u: Unseen, name: str) -> Card:
+    """Return the hover card for the Not Scanned block of volume ``name``, explained by ``u``."""
+    rows = [
+        ("Size", fmt_size(item.size)),
+        (
+            "Volume",
+            f"{name} uses {fmt_size(u.volume.used)}; the scan found {fmt_size(u.found)}",
+        ),
+    ]
+    notes = []
+    if u.denied:
+        if not u.locked:
+            how = "all blocked by macOS privacy protection"
+        elif not u.blocked:
+            how = "all readable only by an administrator"
+        else:
+            how = (
+                f"{u.blocked:,} blocked by macOS privacy protection; "
+                f"{u.locked:,} readable only by an administrator"
+            )
+        rows.append(("Unreadable", f"{fmt_count(len(u.denied), 'folder')}, {how}"))
+        if u.locked:
+            notes.append(
+                "Scan Locked Folders as Administrator reads the ones an administrator can."
+            )
+    if u.snapshots:
+        rows.append(("Snapshots", fmt_count(u.snapshots, "local Time Machine snapshot")))
+        notes.append(
+            "Snapshots keep earlier versions of changed and deleted files, usually for a day."
+        )
+    if u.purgeable:
+        rows.append(("Purgeable", f"about {fmt_size(u.purgeable)}"))
+        notes.append(
+            "Purgeable space is what macOS frees on its own when space runs low. Some of it may be "
+            "in folders the scan did see."
+        )
+    notes.append("The file system also uses some space for itself.")
+    if u.denied and u.snapshots:
+        notes.append("Double-click for the list of folders, or to free the snapshots' space.")
+    elif u.snapshots:
+        notes.append("Double-click to free the snapshots' space.")
+    else:
+        notes.append(
+            "Double-click for the list of folders." if u.denied else "Double-click for more."
+        )
+    return Card(item.name, rows, "\n".join(notes))
