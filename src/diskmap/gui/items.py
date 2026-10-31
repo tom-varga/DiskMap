@@ -18,7 +18,7 @@ class Item:
     kind: int
     #: FOLDER: the folder. FILE and SMALL: the folder they're in.
     dir: Dir
-    #: FILE: index into ``dir``'s file arrays. SMALL: how many items. FOLDER: -1.
+    #: FILE: index into ``dir``'s file arrays. SMALL and IGNORED: how many items. Otherwise -1.
     index: int
     name: str
     size: int
@@ -36,8 +36,13 @@ class Item:
 
     @property
     def is_single(self) -> bool:
-        """Return True for one real file or folder (not a block of small items)."""
-        return self.kind != tm.SMALL
+        """Return True for one real file or folder (not a merged or extra block)."""
+        return self.kind in (tm.FOLDER, tm.FILE)
+
+    @property
+    def is_extra(self) -> bool:
+        """Return True for free space, space not scanned, or the system volume."""
+        return self.kind in tm.EXTRAS
 
     def key(self) -> tuple[int, int, int]:
         """Return something that identifies this item across relayouts."""
@@ -60,19 +65,33 @@ def item_for(box: tm.Box, tree: Tree) -> Item:
             join(tree.real_path(d), [box.name]),
             d.mtimes[box.index],
         )
-    return Item(tm.SMALL, d, box.index, "", box.size, d.path(), tree.real_path(d), 0)
+    if box.kind in tm.EXTRAS:
+        return Item(box.kind, d, -1, box.name, box.size, "", "", 0)
+    return Item(box.kind, d, box.index, "", box.size, d.path(), tree.real_path(d), 0)
+
+
+#: What the extra blocks are, for their tooltips.
+EXPLAIN = {
+    tm.FREE: "Space the volume has free for new files.",
+    tm.UNSEEN: "Space the volume uses that this scan couldn't see. Double-click for why.",
+    tm.SYSTEM: "The sealed, read-only macOS system volume. It's the same on every Mac.",
+}
 
 
 def title(item: Item) -> str:
     """Return a short name for ``item``."""
     if item.kind == tm.SMALL:
         return fmt_count(item.index, "small item")
+    if item.kind == tm.IGNORED:
+        return fmt_count(item.index, "ignored item")
     return item.name
 
 
 def status_text(item: Item) -> str:
     """Return one line for the status bar."""
-    if item.kind == tm.SMALL:
+    if item.is_extra:
+        return f"{item.name}  ·  {fmt_size(item.size)}  ·  {EXPLAIN[item.kind]}"
+    if not item.is_single:
         return f"{title(item)} in {item.path}  ·  {fmt_size(item.size)}"
     return f"{item.path}  ·  {fmt_size(item.size)}"
 
@@ -83,15 +102,20 @@ def _when(t: int) -> str:
 
 def tooltip_html(item: Item) -> str:
     """Return the hover text: name, size, contents, modified date and full path."""
+    if item.is_extra:
+        return (
+            f"<b>{html.escape(item.name, quote=False)}</b> &nbsp; {fmt_size(item.size)}"
+            f"<br>{html.escape(EXPLAIN[item.kind], quote=False)}"
+        )
     rows = [("Size", fmt_size(item.size))]
     if item.kind == tm.FOLDER:
         rows.append(("Contains", fmt_count(item.dir.count, "file")))
-    if item.kind != tm.SMALL:
+    if item.is_single:
         rows.append(("Modified", _when(item.mtime)))
-    rows.append(("Full Path" if item.kind != tm.SMALL else "In", item.path))
+    rows.append(("Full Path" if item.is_single else "In", item.path))
     body = "".join(
         f"<tr><td style='color:gray; padding-right:8px' align=right>{k}</td>"
-        f"<td>{html.escape(v)}</td></tr>"
+        f"<td>{html.escape(v, quote=False)}</td></tr>"
         for k, v in rows
     )
-    return f"<b>{html.escape(title(item))}</b><table cellspacing=0>{body}</table>"
+    return f"<b>{html.escape(title(item), quote=False)}</b><table cellspacing=0>{body}</table>"

@@ -9,14 +9,18 @@ still to come.
 src/diskmap/
   cli.py            Click: gui / scan / top / volumes / access, and the hidden scan-worker
   finder.py         Show in Finder, Open, Quick Look, Move to Trash (the only change ever made)
+  settings.py       Settings: the ignore list, as JSON in Application Support
   units.py          size and count formatting
   layout/
     treemap.py      squarified layout with title strips, detail limit, hit testing (no Qt)
+    ignore.py       the ignore list: name patterns and folder paths -> Ignore
   gui/
     __init__.py     run_gui()
     main_window.py  pages (home, progress, map), menus, history; runs jobs on the JobRunner
     home.py         HomePage: location tiles, Recent Scans, the access banner
     progress.py     ProgressPage: a running scan's counts, folder and Stop button
+    unseen_dialog.py  the Not Scanned panel
+    preferences.py  the Settings window (ignore list)
     map_view.py     MapView: lays out and paints the map; hover, selection, tooltips, clicks
     items.py        Item: what a block stands for, and its tooltip and status text
     colours.py      one hue per top-level folder, shaded by depth
@@ -30,6 +34,7 @@ src/diskmap/
     store.py        saved scans: zstd-compressed marshal chunks
     volumes.py      mounted volumes, per-volume usage, the Data-volume mapping
     access.py       Full Disk Access check, admin scan through osascript
+    unseen.py       free / not-scanned / system-volume sizes, and what explains "not scanned"
 packaging/
   app_entry.py      the .app's entry point: GUI, or scan-worker for admin scans
   diskmap.spec      PyInstaller spec
@@ -104,6 +109,22 @@ Qt.
 - **Painting:** `MapView` lays out and paints into a pixmap at the screen's pixel ratio. The pixmap
   is redrawn only when the folder, the tree or the size changes. Resizes wait 60 ms for the size to
   settle, and the old drawing shows meanwhile.
+
+**Extra blocks and ignored items.**
+- `layout()` takes `extras`: blocks laid out beside the top folder's contents. The main window
+  passes Free Space, Not Scanned and macOS System, from `unseen.space()`, and the map only uses
+  them while showing the tree's root.
+- `layout()` also takes an `Ignore`. In each folder, children it hides are summed into one
+  `IGNORED` block, like the small-items block, so every folder still adds up to its real size.
+- An `Ignore` holds the hidden folders by `id()`. It's rebuilt (`MainWindow._apply_view`) whenever
+  the tree or its `Dir` objects change: a new scan, Rescan This Folder, or a trash.
+
+**What Not Scanned is made of** (`unseen.explain`):
+- the folders with an `error`
+- the local snapshot count from `tmutil listlocalsnapshots`
+- purgeable space: `NSURLVolumeAvailableCapacityForImportantUsageKey` minus plain free space
+
+None of these add up exactly to Not Scanned, and the panel says "can include" for that reason.
 
 `MainWindow.open_path` loads the saved scan on the `JobRunner` if there is one, and otherwise
 scans. If the saved scan can't be read, it scans instead. A `QTimer` polls `Scanner.progress()`

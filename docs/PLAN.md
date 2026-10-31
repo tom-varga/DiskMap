@@ -8,7 +8,7 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 
 ## Status (2026-10-31)
 
-**Milestones 1, 2, 4, 5 and 6 are built, and milestone 3 is partly done.** `make ci` passes (103 tests).
+**Milestones 1, 2 and 4–7 are built, and milestone 3 is partly done.** `make ci` passes (121 tests).
 
 - **The full scan of Macintosh HD:**
   - 2.57M files in 340k folders, 697.3 GB, in 11.9 s
@@ -49,6 +49,23 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
     fills up against the volume's used space. Stopping returns to wherever the scan started.
   - **Saved-scan format 2** adds the shown root and the totals to the header, so the list reads
     only headers. Format-1 files are left out of the list and scanned again when opened.
+- **Extra blocks and the ignore list (milestone 7):**
+  - A whole-volume map gets three more blocks beside its contents: **Free Space** (black),
+    **Not Scanned** (grey), and **macOS System** (slate), which is the sealed system volume and
+    appears for the startup disk only.
+  - **Not Scanned** is the volume's own used space minus what the scan found. Double-click it, or
+    use View › What Wasn't Scanned…, for a panel that names what it can measure:
+    - the folders that couldn't be read, and why
+    - local Time Machine snapshots (24 here)
+    - purgeable space (about 118 GB here)
+    It also offers Full Disk Access and Rescan as Administrator.
+  - **The ignore list** takes name patterns (`node_modules`, `*.photoslibrary`) and folder paths
+    (`/…` or `~/…`). Ignored items in a folder merge into one hatched "ignored" block, so the
+    totals still add up.
+    - Add to it from the Item menu (Ignore This Folder, Ignore Everything Named "…"), or edit it
+      in **Settings…** (⌘,).
+    - View › Leave Out Ignored Items switches it off without forgetting the list.
+    - It's kept in `settings.json` in Application Support.
 - **Milestone 3 so far:**
   - **Full Disk Access detection works.** From a terminal it reports the terminal app's permission.
   - **`make app` builds a 101 MB `DiskMap.app`.** It signs the app with the `make cert` identity

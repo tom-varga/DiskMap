@@ -12,6 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -26,14 +27,19 @@ from PySide6.QtWidgets import (
 )
 
 from .. import finder
-from ..scan import access, store, volumes, walker
+from ..layout import ignore
+from ..layout import treemap as tm
+from ..scan import access, store, unseen, volumes, walker
 from ..scan.tree import Dir, Tree
+from ..settings import Settings
 from ..units import fmt_count, fmt_size
 from .home import HomePage
 from .items import Item, status_text, title
 from .jobs import STATUS_ERROR, JobContext, JobRunner
 from .map_view import MapView
+from .preferences import PreferencesDialog
 from .progress import ProgressPage
+from .unseen_dialog import UnseenDialog
 
 log = logging.getLogger("diskmap.gui")
 
@@ -99,6 +105,9 @@ class MainWindow(QMainWindow):
         self._quick_look: subprocess.Popen[bytes] | None = None
         self._return_to: QWidget | None = None
         self._load_failed = False
+        self.settings = Settings.load()
+        self._space: unseen.Space | None = None
+        self._dialog: QDialog | None = None
 
         self.map = MapView()
         self.map.topChanged.connect(self._show_location)
@@ -187,13 +196,21 @@ class MainWindow(QMainWindow):
         self.act_reveal = a("Show in Finder", "Ctrl+Shift+R", lambda: self._with_item(lambda i: finder.reveal(i.real_path)))  # fmt: skip
         self.act_copy_path = a("Copy Path", "Ctrl+Alt+C", self.copy_path)
         self.act_rescan_folder = a("Rescan This Folder", "Ctrl+Alt+R", self.rescan_folder)
+        self.act_ignore_folder = a("Ignore This Folder", None, self.ignore_folder)
+        self.act_ignore_name = a("Ignore Everything With This Name", None, self.ignore_name)
         self.act_trash = a("Move to Trash…", "Ctrl+Backspace", self.move_to_trash)
-        self.item_actions = [self.act_quick_look, self.act_open_item, self.act_reveal, self.act_copy_path, None, self.act_rescan_folder, None, self.act_trash]  # fmt: skip
+        self.item_actions = [self.act_quick_look, self.act_open_item, self.act_reveal, self.act_copy_path, None, self.act_rescan_folder, self.act_ignore_folder, self.act_ignore_name, None, self.act_trash]  # fmt: skip
         self._menu("&Item", self.item_actions)
 
         self.act_logical = a("Show File Lengths Instead of Space Used", None, self._toggle_logical)
         self.act_logical.setCheckable(True)
-        self._menu("&View", [self.act_logical])
+        self.act_hide_ignored = a("Leave Out Ignored Items", None, self._toggle_hide_ignored)
+        self.act_hide_ignored.setCheckable(True)
+        self.act_hide_ignored.setChecked(self.settings.hide_ignored)
+        self.act_unseen = a("What Wasn't Scanned…", None, self.show_unseen)
+        self.act_settings = a("Settings…", QKeySequence.StandardKey.Preferences, self.show_settings)
+        self.act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)
+        self._menu("&View", [self.act_logical, self.act_hide_ignored, None, self.act_unseen, None, self.act_settings])  # fmt: skip
         self._update_actions()
 
     def _menu(self, name: str, actions: list[QAction | None]) -> QMenu:
@@ -240,6 +257,8 @@ class MainWindow(QMainWindow):
             (self.act_up, nested),
             (self.act_top, nested),
             (self.act_logical, on_map),
+            (self.act_hide_ignored, on_map),
+            (self.act_unseen, on_map and self._space is not None),
         ):
             act.setEnabled(on)
         item = self.map.selected if self.tree is not None and on_map else None
@@ -255,12 +274,21 @@ class MainWindow(QMainWindow):
             (self.act_into, item is not None and self._zoom_target(item) is not None),
             (self.act_quick_look, single),
             (self.act_open_item, single),
-            (self.act_reveal, item is not None),
-            (self.act_copy_path, item is not None),
-            (self.act_rescan_folder, item is not None and not busy),
+            (self.act_reveal, item is not None and not item.is_extra),
+            (self.act_copy_path, item is not None and not item.is_extra),
+            (self.act_rescan_folder, item is not None and not item.is_extra and not busy),
+            (
+                self.act_ignore_folder,
+                item is not None and item.is_folder and item.dir.parent is not None,
+            ),  # fmt: skip
+            (self.act_ignore_name, single),
             (self.act_trash, trashable),  # fmt: skip
         ):
             act.setEnabled(on)
+        if item is not None and item.is_single:
+            self.act_ignore_name.setText(f"Ignore Everything Named “{item.name}”")
+        else:
+            self.act_ignore_name.setText("Ignore Everything With This Name")
 
     # Opening and scanning
 
@@ -380,6 +408,7 @@ class MainWindow(QMainWindow):
         self._history_pos = -1
         self.map.root_label = self.root_name
         self.map.set_tree(tree)
+        self._apply_view()
         self._show_page(self.map_page)
         self.show_summary()
 
@@ -464,6 +493,9 @@ class MainWindow(QMainWindow):
             self.zoom_to(target)
 
     def _on_activated(self, item: Item) -> None:
+        if item.kind == tm.UNSEEN:
+            self.show_unseen()
+            return
         target = self._zoom_target(item)
         if target is not None:
             self.zoom_to(target)
@@ -539,6 +571,7 @@ class MainWindow(QMainWindow):
         self._history_pos = min(self._history_pos, len(self._history) - 1)
         self.map.top = tree.find(top_path) or fresh.root
         self.map.refresh()
+        self._apply_view()
         self._unsaved = True
 
     def move_to_trash(self) -> None:
@@ -575,8 +608,79 @@ class MainWindow(QMainWindow):
             tree.remove_file(item.dir, item.index)
         self.map.select(None)
         self.map.refresh()
+        self._apply_view()
         self.info.setText(f"Moved {title(item)} to the Trash, freeing up to {fmt_size(item.size)}.")
         self._save()
+
+    # Ignore list, extra blocks and settings
+
+    def _apply_view(self) -> None:
+        """Rebuild what the map leaves out and shows beside the root, for the current tree."""
+        tree = self.tree
+        hidden = (
+            ignore.build(self.settings.ignore, tree)
+            if self.settings.hide_ignored
+            else ignore.NOTHING
+        )
+        self._space = unseen.space(tree) if tree is not None else None
+        extras = []
+        if self._space is not None:
+            sp = self._space
+            extras = [
+                tm.Extra(tm.FREE, "Free Space", sp.free),
+                tm.Extra(tm.UNSEEN, "Not Scanned", sp.unseen),
+                tm.Extra(tm.SYSTEM, "macOS System", sp.system),
+            ]
+        self.map.set_view(hidden, extras)
+        self._update_actions()
+
+    def _change_settings(self, settings: Settings) -> None:
+        self.settings = settings
+        settings.save()
+        self.act_hide_ignored.setChecked(settings.hide_ignored)
+        self._apply_view()
+
+    def ignore_folder(self) -> None:
+        """Add the selected folder to the ignore list."""
+        item = self.map.selected
+        if item is not None and item.is_folder and item.dir.parent is not None:
+            self._ignore(item.path)
+
+    def ignore_name(self) -> None:
+        """Ignore everything with the selected item's name."""
+        item = self.map.selected
+        if item is not None and item.is_single:
+            self._ignore(item.name)
+
+    def _ignore(self, entry: str) -> None:
+        self.map.select(None)
+        self.settings.add_ignore(entry)
+        self.settings.hide_ignored = True
+        self._change_settings(self.settings)
+        self.info.setText(f"Ignoring {entry}. Change the list in Settings (⌘,).")
+
+    def _toggle_hide_ignored(self, checked: bool) -> None:
+        self.settings.hide_ignored = checked
+        self._change_settings(self.settings)
+
+    def show_settings(self) -> None:
+        """Open the Settings window."""
+        dialog = PreferencesDialog(self.settings, self)
+        dialog.accepted.connect(lambda: self._change_settings(dialog.result_settings()))
+        self._dialog = dialog
+        dialog.open()
+
+    def show_unseen(self) -> None:
+        """Explain the space this scan of a whole volume couldn't see."""
+        if self.tree is None:
+            return
+        report = unseen.explain(self.tree)
+        if report is None:
+            return
+        dialog = UnseenDialog(report, self.root_name, self)
+        dialog.adminRequested.connect(self.admin_scan)
+        self._dialog = dialog
+        dialog.open()
 
     # What's shown around the map
 

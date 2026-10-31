@@ -23,6 +23,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from ..layout import treemap as tm
+from ..layout.ignore import NOTHING, Ignore
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
 from . import colours
@@ -65,6 +66,9 @@ class MapView(QWidget):
         self.root_box: tm.Box | None = None
         #: Shown for the tree's root in place of its path, such as "Macintosh HD" for /.
         self.root_label = ""
+        #: Blocks beside the root's contents, such as free space. Shown only at the root.
+        self.extras: list[tm.Extra] = []
+        self.ignore: Ignore = NOTHING
         self._groups: dict[Dir, int] = {}
         self._pixmap: QPixmap | None = None
         self._message = ""
@@ -107,6 +111,12 @@ class MapView(QWidget):
         self._hover = None
         self._selected = None
         self.update()
+
+    def set_view(self, ignore: Ignore, extras: list[tm.Extra]) -> None:
+        """Set what to leave out and what to show beside the root, then draw again."""
+        self.ignore = ignore
+        self.extras = extras
+        self._invalidate()
 
     def refresh(self) -> None:
         """Lay out and draw again, after the tree changed in place (such as a file trashed)."""
@@ -233,6 +243,8 @@ class MapView(QWidget):
                 style=STYLE,
                 logical=self.logical,
                 groups=self._groups,
+                ignore=self.ignore,
+                extras=self.extras if self.tree is not None and self.top is self.tree.root else (),
             )
             if self.root_label and self.tree is not None and self.top is self.tree.root:
                 self.root_box.name = self.root_label
@@ -297,8 +309,12 @@ class _Painter:
                 self.folder(b)
             elif b.kind == tm.FILE:
                 self.file(b)
-            else:
+            elif b.kind == tm.SMALL:
                 self.small(b)
+            elif b.kind == tm.IGNORED:
+                self.ignored(b)
+            else:
+                self.extra(b)
 
     def folder(self, b: tm.Box) -> None:
         p = self.p
@@ -355,6 +371,24 @@ class _Painter:
         if b.w > 70 and b.h > 26:
             self.centred(r, fmt_count(b.index, "small item"), fmt_size(b.size))
 
+    def ignored(self, b: tm.Box) -> None:
+        p = self.p
+        r = QRectF(b.x, b.y, b.w, b.h)
+        p.fillRect(r, colours.IGNORED)
+        p.fillRect(r, QBrush(colours.IGNORED_HATCH, Qt.BrushStyle.FDiagPattern))
+        p.setPen(QPen(colours.IGNORED_HATCH, 0))
+        p.drawRect(r.adjusted(0, 0, -1, -1))
+        if b.w > 80 and b.h > 26:
+            self.centred(r, fmt_count(b.index, "ignored item"), fmt_size(b.size))
+
+    def extra(self, b: tm.Box) -> None:
+        fill = {tm.FREE: colours.FREE, tm.UNSEEN: colours.UNSEEN, tm.SYSTEM: colours.SYSTEM}
+        r = QRectF(b.x, b.y, b.w, b.h)
+        self.p.fillRect(r, fill[b.kind])
+        if b.w > 60 and b.h > 26:
+            text = colours.TEXT if b.kind == tm.UNSEEN else colours.LIGHT_TEXT
+            self.centred(r, b.name, fmt_size(b.size), text)
+
     def label(self, r: QRectF, name: str, size: str) -> None:
         p = self.p
         p.setFont(self.font)
@@ -366,13 +400,13 @@ class _Painter:
             p.setPen(colours.MUTED_TEXT)
             p.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, size)
 
-    def centred(self, r: QRectF, name: str, size: str) -> None:
+    def centred(self, r: QRectF, name: str, size: str, colour: QColor | None = None) -> None:
         p = self.p
         inner = r.adjusted(4, 0, -4, 0)
         line = self.small_fm.height()
         mid = r.center().y()
         p.setFont(self.small_font)
-        p.setPen(colours.TEXT)
+        p.setPen(colour or colours.TEXT)
         text = self.small_fm.elidedText(name, Qt.TextElideMode.ElideMiddle, inner.width())
         p.drawText(
             QRectF(inner.left(), mid - line, inner.width(), line),
@@ -380,7 +414,7 @@ class _Painter:
             text,
         )
         if self.small_fm.horizontalAdvance(size) <= inner.width():
-            p.setPen(colours.MUTED_TEXT)
+            p.setPen(colour or colours.MUTED_TEXT)
             p.drawText(
                 QRectF(inner.left(), mid, inner.width(), line), Qt.AlignmentFlag.AlignCenter, size
             )

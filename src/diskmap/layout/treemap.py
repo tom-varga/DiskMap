@@ -9,19 +9,40 @@ Two rules keep the number of blocks bounded however many files a folder holds:
   divided any further. It's drawn as one block.
 - **Small items:** items that would come out smaller than ``min_side`` squared are merged into one
   "small items" block at the end of their folder.
+
+Items on the ignore list are merged into one "ignored" block in their folder, so the folder's
+total still matches the disk. The top block can also hold extra blocks that aren't folders or
+files, such as the volume's free space.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from ..scan.tree import Dir
+from .ignore import NOTHING, Ignore
 
 FOLDER = 0
 FILE = 1
 SMALL = 2
+#: Items on the ignore list, merged. ``index`` is how many.
+IGNORED = 3
+#: Extra blocks beside a whole volume's contents.
+FREE = 4
+UNSEEN = 5
+SYSTEM = 6
+EXTRAS = (FREE, UNSEEN, SYSTEM)
+
+
+@dataclass(frozen=True)
+class Extra:
+    """A block for space that isn't a scanned folder or file, such as free space."""
+
+    kind: int
+    name: str
+    size: int
 
 
 @dataclass(frozen=True)
@@ -132,10 +153,19 @@ def squarify(
 
 
 class _Layout:
-    def __init__(self, style: Style, logical: bool, groups: Mapping[Dir, int]) -> None:
+    def __init__(
+        self,
+        style: Style,
+        logical: bool,
+        groups: Mapping[Dir, int],
+        ignore: Ignore,
+        extras: Sequence[Extra],
+    ) -> None:
         self.style = style
         self.logical = logical
         self.groups = groups
+        self.ignore = ignore
+        self.extras = extras
 
     def size(self, d: Dir) -> int:
         return d.logical_size if self.logical else d.size
@@ -150,9 +180,29 @@ class _Layout:
         cw, ch = box.w - 2 * st.pad, box.h - st.header - st.pad
         d = box.dir
         sizes = d.logical if self.logical else d.sizes
-        items: list[tuple[int, int, object]] = [(self.size(c), FOLDER, c) for c in d.dirs]
-        if d.names:
+        ignore = self.ignore
+        items: list[tuple[int, int, object]] = []
+        ignored_size = ignored_count = 0
+        for c in d.dirs:
+            if ignore and ignore.hides_dir(c):
+                ignored_size += self.size(c)
+                ignored_count += 1
+            else:
+                items.append((self.size(c), FOLDER, c))
+        names = d.file_names() if d.names else []
+        if ignore.names is not None:
+            for i, (name, s) in enumerate(zip(names, sizes, strict=True)):
+                if ignore.hides_name(name):
+                    ignored_size += s
+                    ignored_count += 1
+                else:
+                    items.append((s, FILE, i))
+        elif d.names:
             items += [(s, FILE, i) for i, s in enumerate(sizes)]
+        if ignored_count:
+            items.append((ignored_size, IGNORED, ignored_count))
+        if box.depth == 0:
+            items += [(e.size, e.kind, e) for e in self.extras]
         items = [it for it in items if it[0] > 0]
         if not items:
             return
@@ -171,7 +221,6 @@ class _Layout:
         areas = [it[0] * scale for it in items]
         if small_count:
             areas.append(small_size * scale)
-        names = d.file_names() if any(kind == FILE for _, kind, _ in items) else []
         depth = box.depth + 1
         rects = squarify(areas, cx, cy, cw, ch)
         for (rx, ry, rw, rh), it in zip(rects, items, strict=False):
@@ -182,11 +231,19 @@ class _Layout:
                 child.group = self.groups.get(ref, box.group)
                 box.children.append(child)
                 self.fill(child)
-            else:
+            elif kind == FILE:
                 assert isinstance(ref, int)
                 box.children.append(
                     Box(rx, ry, rw, rh, FILE, depth, size, d, names[ref], ref, box.group)
                 )
+            elif kind == IGNORED:
+                assert isinstance(ref, int)
+                box.children.append(
+                    Box(rx, ry, rw, rh, IGNORED, depth, size, d, "", ref, box.group)
+                )
+            else:
+                assert isinstance(ref, Extra)
+                box.children.append(Box(rx, ry, rw, rh, kind, depth, size, d, ref.name))
         if small_count:
             rx, ry, rw, rh = rects[-1]
             box.children.append(
@@ -224,15 +281,21 @@ def layout(
     style: Style | None = None,
     logical: bool = False,
     groups: Mapping[Dir, int] | None = None,
+    ignore: Ignore = NOTHING,
+    extras: Sequence[Extra] = (),
 ) -> Box:
     """Lay out folder ``top`` and everything in it inside the given rectangle.
 
     Args:
         groups: colour groups from :func:`top_level_groups` of the whole tree's root.
+        ignore: items to merge into an "ignored" block in each folder.
+        extras: blocks laid out beside ``top``'s contents, such as free space. The top block's
+            size includes them.
     """
     groups = groups if groups is not None else top_level_groups(top.root(), logical)
-    lay = _Layout(style or Style(), logical, groups)
-    box = Box(x, y, w, h, FOLDER, 0, lay.size(top), top, top.name, group=group_of(top, groups))
+    lay = _Layout(style or Style(), logical, groups, ignore, extras)
+    size = lay.size(top) + sum(e.size for e in extras if e.size > 0)
+    box = Box(x, y, w, h, FOLDER, 0, size, top, top.name, group=group_of(top, groups))
     lay.fill(box)
     return box
 

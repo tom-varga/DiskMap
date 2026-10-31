@@ -14,6 +14,12 @@ HUES = (122, 172, 208, 262, 292, 28, 48, 340, 150, 190, 232, 4)
 FREE = QColor("#141414")
 #: Space the scan couldn't see.
 UNSEEN = QColor("#9a9a9a")
+#: The sealed macOS system volume.
+SYSTEM = QColor("#4f5763")
+#: Items on the ignore list.
+IGNORED = QColor("#d4d4d4")
+IGNORED_HATCH = QColor("#a8a8a8")
+LIGHT_TEXT = QColor("#f2f2f7")
 TEXT = QColor("#1c1c1e")
 MUTED_TEXT = QColor("#48484a")
 
