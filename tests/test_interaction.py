@@ -301,7 +301,11 @@ def test_hover_card_appears_quickly(qtbot, window: MainWindow, sample: Path):
     assert card.title.text() == "big.bin"
     values = [v for v in card._values if v.isVisible()]
     path = str(sample / "docs" / "deep" / "deeper" / "big.bin")
-    assert values[-1].text() == path  # Full Path, whole
+    # Full Path on one line, shortened in the middle only if it's wider than the screen allows
+    # (the offscreen screen is narrow; on a Mac's screen this path fits whole).
+    widest = card._widest_value()
+    expected = values[-1].fontMetrics().elidedText(path, Qt.TextElideMode.ElideMiddle, widest)
+    assert values[-1].text() == expected
     assert not values[-1].wordWrap()
     assert card.width() >= values[-1].sizeHint().width()
 

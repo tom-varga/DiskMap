@@ -4,9 +4,17 @@ import os
 import subprocess
 from pathlib import Path
 
-import pytest
+# Draw the GUI tests' windows off-screen. This must be set before the QApplication is made, which
+# pytest-qt does when the first test asks for it. Without it every test run opened real windows
+# on the screen, which also made tests that depend on focus fail now and then. The screen is
+# 1600 x 1000, like a laptop's, rather than the default 800 x 800, which is narrower than the
+# window can be.
+_SCREEN = Path(__file__).with_name("offscreen.json")
+os.environ["QT_QPA_PLATFORM"] = f"offscreen:configfile={_SCREEN}"
 
-from helpers import write
+import pytest  # noqa: E402
+
+from helpers import write  # noqa: E402
 
 
 @pytest.fixture

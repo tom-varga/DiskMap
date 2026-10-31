@@ -254,6 +254,13 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   tie to an action: its `iconText` (the text without "…", or a short label such as "List"),
   tooltip, enabled and checked state. A button retakes its action's tooltip whenever the action
   changes, so tooltips are set on the actions.
+- **`JobRunner` must stay busy until `finished` reaches the GUI thread.** It used to clear the
+  flag on the worker thread, just before emitting `finished`, so for a moment it looked idle while
+  the job's result was still queued. Anything waiting for idle (tests, and a second job started
+  in that gap) saw the old state.
+- **Python's garbage collector is paused while a job runs.** It runs on whichever thread
+  allocates; on the worker thread it could traverse a Qt object the GUI thread was deleting, and
+  crash in `SbkObject_tp_traverse`. `JobRunner` turns it back on in `_job_finished`.
 - **`QAction.triggered` passes `checked`** (False) to its slot. A slot with a default argument,
   such as `find_next(step=1)`, gets `step=False` and does nothing. Connect through a `lambda`.
 - **Searching names:** each folder's file names are one NUL-joined string, so one regular
@@ -294,8 +301,11 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 
 ## Testing
 
-- GUI tests run offscreen (`QT_QPA_PLATFORM` is set at the top of `tests/conftest.py`). Modal
-  dialogs are patched out, because one would hang the offscreen event loop.
+- GUI tests run offscreen: `QT_QPA_PLATFORM` is set at the top of `tests/conftest.py`, with a
+  1600 x 1000 screen from `tests/offscreen.json` (the default 800 x 800 is narrower than the
+  window can be). Until 2026-10-31 that line was missing, though this guide said otherwise: every
+  test run opened real windows on the screen, and tests that need focus failed now and then.
+  Modal dialogs are patched out, because one would hang the offscreen event loop.
 - Tests that look at the progress page patch `Scanner.run` to wait until it's stopped.
 - `QMouseEvent.pos()` is deprecated in PySide6; use `event.position()`. The suite passes with
   `-W error::DeprecationWarning`.

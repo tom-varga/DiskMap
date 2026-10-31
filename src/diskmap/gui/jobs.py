@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import threading
 import time
@@ -112,7 +113,6 @@ class _Job(QRunnable):
             log.error("job %s failed: %s", self._job_id, e, exc_info=True)
         finally:
             elapsed = int((time.monotonic() - started) * 1000)
-            self._owner._clear_busy()
             self._signals.finished.emit(self._job_id, status, elapsed)
 
 
@@ -134,6 +134,7 @@ class JobRunner(QObject):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._busy = False
+        self._gc_was_enabled = True
         self._token: CancelToken | None = None
         self.last_error: Exception | None = None
 
@@ -141,7 +142,10 @@ class JobRunner(QObject):
         self._signals.started.connect(self.started)
         self._signals.progress.connect(self.progress)
         self._signals.result.connect(self.result)
-        self._signals.finished.connect(self.finished)
+        # Not busy until ``finished`` reaches this thread, after ``result`` has been handled.
+        # Clearing it on the worker thread left a moment when the runner looked idle while the
+        # result was still on its way, and anything that waited for idle saw the old state.
+        self._signals.finished.connect(self._job_finished)
 
     def is_running(self) -> bool:
         """Return True while a job is running."""
@@ -161,6 +165,12 @@ class JobRunner(QObject):
             self.rejected.emit(f"Busy - {job_id} cannot start while another job is running.")
             return False
         self._busy = True
+        # Python's garbage collector runs on whichever thread happens to allocate. On the worker
+        # thread it can inspect a Qt object the GUI thread is deleting at that moment (a closed
+        # dialog), which crashes shiboken. So it waits until the job ends, on this thread. A scan
+        # makes millions of objects, so it also stops the collector going over them again and again.
+        self._gc_was_enabled = gc.isenabled()
+        gc.disable()
         self.last_error = None
         self._token = CancelToken()
         self._pool.start(_Job(job_id, label, fn, args, self._token, self._signals, self))
@@ -171,8 +181,11 @@ class JobRunner(QObject):
         if self._token is not None:
             self._token.cancel()
 
-    def _clear_busy(self) -> None:
+    def _job_finished(self, job_id: str, status: int, elapsed_ms: int) -> None:
         self._busy = False
+        if self._gc_was_enabled:
+            gc.enable()
+        self.finished.emit(job_id, status, elapsed_ms)
 
     def wait_for_done(self, msecs: int = 30_000) -> bool:
         """Block until the running job finishes, for at most ``msecs``."""
