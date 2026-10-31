@@ -28,6 +28,12 @@ class Item:
     real_path: str
     #: Modified time, or 0 for a block of small items.
     mtime: int
+    #: FILE: how many other copies share its blocks (APFS clones), or 0.
+    copies: int = 0
+    #: FILE with copies: the space they share.
+    shared: int = 0
+    #: FILE with copies: the path of the copy the shared space is counted on, or "" if this one.
+    counted_at: str = ""
 
     @property
     def is_folder(self) -> bool:
@@ -55,6 +61,15 @@ def item_for(box: tm.Box, tree: Tree) -> Item:
     if box.kind == tm.FOLDER:
         return Item(tm.FOLDER, d, -1, box.name, box.size, d.path(), tree.real_path(d), d.mtime)
     if box.kind == tm.FILE:
+        copies = shared = 0
+        counted_at = ""
+        found = tree.clones.find(d, box.index)
+        if found is not None:
+            clone, group = found
+            copies, shared = len(group) - 1, clone.alloc
+            owner = group[0]
+            if owner is not clone:
+                counted_at = join(owner.dir.path(), [owner.dir.file_names()[owner.index]])
         return Item(
             tm.FILE,
             d,
@@ -64,6 +79,9 @@ def item_for(box: tm.Box, tree: Tree) -> Item:
             join(d.path(), [box.name]),
             join(tree.real_path(d), [box.name]),
             d.mtimes[box.index],
+            copies,
+            shared,
+            counted_at,
         )
     if box.kind in tm.EXTRAS:
         return Item(box.kind, d, -1, box.name, box.size, "", "", 0)
@@ -93,6 +111,12 @@ def status_text(item: Item) -> str:
         return f"{item.name}  ·  {fmt_size(item.size)}  ·  {EXPLAIN[item.kind]}"
     if not item.is_single:
         return f"{title(item)} in {item.path}  ·  {fmt_size(item.size)}"
+    if item.copies:
+        where = "counted here" if not item.counted_at else "counted on another copy"
+        return (
+            f"{item.path}  ·  {fmt_size(item.shared)} shared with "
+            f"{fmt_count(item.copies, 'other copy', 'other copies')}, {where}"
+        )
     return f"{item.path}  ·  {fmt_size(item.size)}"
 
 
@@ -108,6 +132,13 @@ def tooltip_html(item: Item) -> str:
             f"<br>{html.escape(EXPLAIN[item.kind], quote=False)}"
         )
     rows = [("Size", fmt_size(item.size))]
+    if item.copies:
+        others = fmt_count(item.copies, "other copy", "other copies")
+        rows = [
+            ("Size", fmt_size(item.shared)),
+            ("Shared", f"with {others} (APFS clones), so it's counted once"),
+            ("Counted", f"at {item.counted_at}" if item.counted_at else "here"),
+        ]
     if item.kind == tm.FOLDER:
         rows.append(("Contains", fmt_count(item.dir.count, "file")))
     if item.is_single:

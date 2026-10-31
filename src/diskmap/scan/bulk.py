@@ -41,8 +41,13 @@ _ATTR_DIR_MOUNTSTATUS = 0x00000004
 _ATTR_FILE_LINKCOUNT = 0x00000001
 _ATTR_FILE_TOTALSIZE = 0x00000002
 _ATTR_FILE_ALLOCSIZE = 0x00000004
+# Extended common attributes go in the fork-attribute slot when FSOPT_ATTR_CMN_EXTENDED is set.
+_ATTR_CMNEXT_CLONEID = 0x00000100
+_ATTR_CMNEXT_CLONE_REFCNT = 0x00001000
 _DIR_MNTSTATUS_MNTPOINT = 0x00000001
 _FSOPT_PACK_INVAL_ATTRS = 0x00000008
+_FSOPT_ATTR_CMN_EXTENDED = 0x00000020
+_OPTIONS = _FSOPT_PACK_INVAL_ATTRS | _FSOPT_ATTR_CMN_EXTENDED
 _VDIR = 2
 
 
@@ -70,20 +75,22 @@ _REQUEST = _AttrList(
     0,
     _ATTR_DIR_MOUNTSTATUS,
     _ATTR_FILE_LINKCOUNT | _ATTR_FILE_TOTALSIZE | _ATTR_FILE_ALLOCSIZE,
-    0,
+    _ATTR_CMNEXT_CLONEID | _ATTR_CMNEXT_CLONE_REFCNT,
 )
 
 # Each entry starts with the same fields:
-#   length, returned attribute set (common and volume skipped; folder, file, then fork skipped),
+#   length, returned attribute set (common and volume skipped; folder, file, extended),
 #   error, name reference (offset, length), object type, modified time (seconds, nanoseconds),
 #   file id.
 # The kernel packs ATTR_CMN_ERROR straight after the returned set; the rest follow bit order.
 # Folder attributes follow only for folders, and file attributes only for everything else, as the
-# returned set says. FSOPT_PACK_INVAL_ATTRS fills in zeros for anything a file system lacks, so
+# returned set says. The extended attributes (clone id, then how many clones share the blocks)
+# come after those. FSOPT_PACK_INVAL_ATTRS fills in zeros for anything a file system lacks, so
 # within each group the layout is fixed.
-_COMMON = struct.Struct("<I8xII4xIiIIqqQ")
+_COMMON = struct.Struct("<I8xIIIIiIIqqQ")
 _FILE = struct.Struct("<Iqq")  # link count, logical size, allocated size
 _DIR = struct.Struct("<I")  # mount status
+_CLONE = struct.Struct("<QI")  # clone id, clone reference count
 _TAIL_AT = _COMMON.size
 _NAME_REF_AT = 28  # the name offset counts from the name reference itself
 
@@ -110,13 +117,14 @@ def list_dir(path: str, buf: ctypes.Array[ctypes.c_char], dev: int = 0) -> Listi
     out = Listing()
     dirs, names, sizes, logical, mtimes = out.dirs, out.names, out.sizes, out.logical, out.mtimes
     unpack, unpack_file, unpack_dir = _COMMON.unpack_from, _FILE.unpack_from, _DIR.unpack_from
+    unpack_clone = _CLONE.unpack_from
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         addr = ctypes.addressof(buf)
         size = len(buf)
         mv = memoryview(buf).cast("B")
         while True:
-            n = _getattrlistbulk(fd, ctypes.byref(_REQUEST), addr, size, _FSOPT_PACK_INVAL_ATTRS)
+            n = _getattrlistbulk(fd, ctypes.byref(_REQUEST), addr, size, _OPTIONS)
             if n < 0:
                 err = ctypes.get_errno()
                 raise OSError(err, os.strerror(err), path)
@@ -124,7 +132,7 @@ def list_dir(path: str, buf: ctypes.Array[ctypes.c_char], dev: int = 0) -> Listi
                 return out
             off = 0
             for _ in range(n):
-                (length, dirattr, fileattr, error, name_off, name_len, objtype, mtime, _ns, fileid) = unpack(mv, off)  # fmt: skip
+                (length, dirattr, fileattr, extattr, error, name_off, name_len, objtype, mtime, _ns, fileid) = unpack(mv, off)  # fmt: skip
                 at = off + _NAME_REF_AT + name_off
                 name = mv[at : at + name_len - 1].tobytes().decode("utf-8", "surrogateescape")
                 if error:
@@ -138,6 +146,11 @@ def list_dir(path: str, buf: ctypes.Array[ctypes.c_char], dev: int = 0) -> Listi
                     nlink, total, alloc = unpack_file(mv, off + _TAIL_AT) if fileattr else (1, 0, 0)
                     if nlink > 1:
                         out.links.append((len(names), fileid))
+                    if extattr & _ATTR_CMNEXT_CLONE_REFCNT:
+                        at = off + _TAIL_AT + (_FILE.size if fileattr else 0)
+                        clone_id, refs = unpack_clone(mv, at)
+                        if refs > 1:
+                            out.clones.append((len(names), clone_id))
                     names.append(name)
                     sizes.append(alloc)
                     logical.append(total)

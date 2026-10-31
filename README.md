@@ -10,8 +10,8 @@ list. v1 is complete; see [the plan](docs/PLAN.md) for the acceptance results.
 
 - **Fast:** a whole Macintosh HD (2.9 million entries) scans in about 12 seconds, reading folders
   with macOS's bulk directory call from 8 threads.
-- **Honest totals:** space actually used on disk, hard links counted once, other volumes never
-  entered. It says how much it couldn't see and why.
+- **Honest totals:** space actually used on disk, hard links and APFS clones counted once, other
+  volumes never entered. It says how much it couldn't see and why.
 - **Can see more:** with Full Disk Access, or with an admin scan as root.
 - **Never changes your files.**
 

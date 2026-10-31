@@ -1,8 +1,8 @@
 """Save and load scans, so reopening a recent one is instant.
 
 A scan is a zstd-compressed stream of ``marshal``-encoded plain values (strings, ints and the
-arrays' raw bytes, no custom classes): a header, then the folders in chunks, then ``None``, each
-preceded by its length. The header alone says what was scanned, when, and the totals, so the list
+arrays' raw bytes, no custom classes): a header, then the folders in chunks, then ``None``, then
+the APFS clone groups, each preceded by its length. The header alone says what was scanned, when, and the totals, so the list
 of recent scans reads only that.
 ``marshal`` is fast and, unlike ``pickle``, never runs code while loading. Chunking keeps saving
 and loading from holding a second copy of the whole tree in memory.
@@ -22,9 +22,9 @@ from typing import Any, BinaryIO
 
 from compression import zstd
 
-from .tree import Dir, Tree
+from .tree import Clones, Dir, Tree
 
-FORMAT = 2  # 2: the header has the shown root and the totals
+FORMAT = 3  # 2: the header has the shown root and the totals; 3: clone groups
 _CHUNK = 4096  # folders per marshal record
 _LENGTH = struct.Struct("<I")
 SUFFIX = ".dmscan"
@@ -134,6 +134,14 @@ def write(tree: Tree, f: BinaryIO) -> None:
                 chunk = []
         _put(z, chunk)
         _put(z, None)
+        _put(
+            z,
+            [
+                (index[id(c.dir)], c.index, c.clone_id, c.alloc)
+                for group in tree.clones.groups.values()
+                for c in group
+            ],
+        )
 
 
 def read(f: BinaryIO) -> Tree:
@@ -156,6 +164,9 @@ def read(f: BinaryIO) -> Tree:
                     if d.parent is not None:
                         d.parent.dirs.append(d)
                     dirs.append(d)
+            clones = Clones()
+            for dir_index, file_index, clone_id, alloc in _get(z):
+                clones.add(dirs[dir_index], file_index, clone_id, alloc)
     except (zstd.ZstdError, EOFError, TypeError, IndexError, ValueError) as e:
         raise ValueError(f"not a saved scan: {e}") from e
     if not dirs:
@@ -169,6 +180,7 @@ def read(f: BinaryIO) -> Tree:
         hardlink_dupes=header["hardlink_dupes"],
         entry_errors=header["entry_errors"],
         cancelled=header["cancelled"],
+        clones=clones,
     )
     tree.add_totals()
     return tree

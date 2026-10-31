@@ -109,8 +109,16 @@ The disk or folder you scanned can't be moved to the Trash from its own map.
 - **Hard links** (one file with several names) are counted once.
 - **Other disks are never included.** Scanning Macintosh HD doesn't count an external drive that's
   plugged in. Scan that drive on its own.
-- **Copies made by duplicating a file in Finder** can share space on the disk without showing it.
-  DiskMap counts each copy in full, so these add up to more than the disk uses.
+- **Copies that share space are counted once.** Duplicating a file in Finder, or exporting with
+  an app that makes "clones", creates copies that share their space on the disk until one of
+  them changes. DiskMap counts that space once:
+  - The copy whose path comes first alphabetically shows the size.
+  - The other copies show 0 bytes. Their tooltip says how many copies there are and where the
+    space is counted.
+  - Moving one copy to the Trash frees nothing while another copy remains. If you trash the copy
+    that showed the size, the next copy takes it over.
+  - A copy that has been changed counts in full, even if most of it is still shared, so totals
+    can run slightly high.
 
 ## Seeing everything
 

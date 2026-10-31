@@ -41,11 +41,13 @@ class Progress:
 
 
 class _Stats:
-    __slots__ = ("bytes", "current", "dirs", "files")
+    __slots__ = ("bytes", "clones", "current", "dirs", "files")
 
     def __init__(self) -> None:
         self.files = self.dirs = self.bytes = 0
         self.current = ""
+        #: ``(folder, index, clone id, allocated size)`` for files that share blocks.
+        self.clones: list[tuple[Dir, int, int, int]] = []
 
 
 class Scanner:
@@ -125,16 +127,21 @@ class Scanner:
             if listing.names:
                 d.names = "\0".join(listing.names)
                 d.sizes, d.logical, d.mtimes = listing.sizes, listing.logical, listing.mtimes
+            linked: set[int] = set()
             if listing.links:
                 dupes = 0
                 with links_lock:
                     for i, fileid in listing.links:
                         if fileid in seen_links:
                             d.sizes[i] = d.logical[i] = 0
+                            linked.add(i)
                             dupes += 1
                         else:
                             seen_links.add(fileid)
                 totals["dupes"] += dupes
+            for i, clone_id in listing.clones:
+                if i not in linked:  # an extra hard link is already counted as nothing
+                    stats.clones.append((d, i, clone_id, d.sizes[i]))
             if listing.errors:
                 totals["errors"] += listing.errors
             if listing.mounts:
@@ -186,6 +193,10 @@ class Scanner:
         for t in workers:
             t.join()
 
+        for stats in self._stats:
+            for d, i, clone_id, alloc in stats.clones:
+                tree.clones.add(d, i, clone_id, alloc)
+        tree.clones.rebalance(tree.clones.groups, propagate=False)
         tree.add_totals()
         tree.mounts = sorted(mounts)
         tree.hardlink_dupes = totals["dupes"]
@@ -206,6 +217,6 @@ def rescan(tree: Tree, d: Dir, threads: int = DEFAULT_THREADS) -> Dir:
     Hard links shared with files outside ``d`` may be counted twice until the next full scan.
     """
     fresh = Scanner(tree.real_path(d), display_root=d.path(), threads=threads).run()
-    tree.replace(d, fresh.root)
+    tree.replace(d, fresh.root, fresh.clones)
     tree.mounts = sorted({m for m in tree.mounts if not m.startswith(d.path())} | set(fresh.mounts))
     return fresh.root

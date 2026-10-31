@@ -68,6 +68,15 @@ flowchart LR
   the only one that writes to it, so the only shared state is the queue and the hard-link set.
 - **Hard links:** every file with a link count above 1 has its file ID checked against a shared
   set. Later sightings keep their name but get size 0.
+- **Clones** (`tree.Clones`): workers record each copy, with its clone ID and allocated size.
+  After the threads finish, `rebalance` gives each group's size to the copy whose path sorts
+  first and sets the others to 0. Then the totals are added up.
+  - `Tree.remove_file`, `remove_dir` and `replace` drop or merge copies and rebalance the groups
+    they touch, updating parents' totals. Trashing the copy that carries the size therefore
+    hands it to the next copy.
+  - `drop_file` shifts the indexes of later copies in the same folder, as the folder's arrays
+    shift.
+  - Saved scans (format 3) store the groups after the folders.
 - **Unreadable folders** keep their errno in `Dir.error`. `EPERM` means macOS privacy protection
   (Full Disk Access helps), and `EACCES` means Unix permissions (an admin scan helps).
 - **Mount points** are recognised from the folder's mount status and not entered. They're listed
@@ -204,13 +213,15 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   skips those special folders, in case `/` is ever scanned directly.
 - **`marshal.load` on a `ZstdFile` makes many small reads,** which made loading 3× slower than
   `marshal.loads` on a block. Chunks are therefore length-prefixed and read whole.
-- **APFS clones share blocks, but every copy reports its full allocated size.** On a drive full of
-  clones, the scan's total can exceed what the volume uses (Extreme Pro: 688.9 GB found, 555.8 GB
-  used). `du` does the same. The reports say so rather than showing negative "not seen" space.
-  `ATTR_CMNEXT_CLONEID` and `ATTR_CMNEXT_CLONE_REFCNT`, requested in the fork-attribute slot with
-  `FSOPT_ATTR_CMN_EXTENDED`, identify the copies. On a fully shared clone,
-  `ATTR_CMNEXT_PRIVATESIZE` comes back 0.
-- **`os.scandir` stops scaling at about 4 threads** because of the GIL. The bulk reader does more
+- **APFS clones share blocks, but every copy reports its full allocated size,** so totals ran
+  133 GB over on Extreme Pro, as `du` does.
+  - **Asking for clone IDs:** `bulk.py` requests `ATTR_CMNEXT_CLONEID` and
+    `ATTR_CMNEXT_CLONE_REFCNT` in the fork-attribute slot, with `FSOPT_ATTR_CMN_EXTENDED`. They're
+    packed after the file attributes. A share count above 1 marks a clone.
+  - **A clone that's changed gets a new clone ID,** and leaves its group. Grouping by clone ID
+    therefore never undercounts.
+  - **Cost:** none measurable.
+- **`os.scandir` stops scaling at about 4 threads**- **`os.scandir` stops scaling at about 4 threads** because of the GIL. The bulk reader does more
   per system call, with less Python work per entry, and keeps scaling to 8.
 
 ## Testing

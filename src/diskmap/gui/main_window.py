@@ -572,7 +572,7 @@ class MainWindow(QMainWindow):
         # Folders inside the old one are replaced too: find them again by path.
         top_path = self.map.top.path() if self.map.top is not None else ""
         history = [d.path() for d in self._history]
-        tree.replace(old, fresh.root)
+        tree.replace(old, fresh.root, fresh.clones)
         tree.mounts = sorted({*tree.mounts, *fresh.mounts})
         self._history = [d for p in history if (d := tree.find(p)) is not None]
         self._history_pos = min(self._history_pos, len(self._history) - 1)
@@ -600,6 +600,7 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        before = tree.root.size
         try:
             finder.trash(item.real_path)
         except OSError as e:
@@ -616,7 +617,15 @@ class MainWindow(QMainWindow):
         self.map.select(None)
         self.map.refresh()
         self._apply_view()
-        self.info.setText(f"Moved {title(item)} to the Trash, freeing up to {fmt_size(item.size)}.")
+        freed = before - tree.root.size
+        if freed:
+            self.info.setText(
+                f"Moved {title(item)} to the Trash. Emptying the Trash frees {fmt_size(freed)}."
+            )
+        else:
+            self.info.setText(
+                f"Moved {title(item)} to the Trash. It frees no space: other copies share it."
+            )
         self._save()
 
     # Ignore list, extra blocks and settings
@@ -757,6 +766,9 @@ class MainWindow(QMainWindow):
         denied = sum(1 for d in tree.dirs() if d.error)
         if denied:
             parts.append(f"{fmt_count(denied, 'folder')} couldn't be read")
+        copies, shared = tree.clones.counted_once()
+        if copies:
+            parts.append(f"{fmt_size(shared)} in clones counted once")
         self._summary = "  ·  ".join(parts)
         if show:
             self.info.setText(self._summary)

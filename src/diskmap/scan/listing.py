@@ -27,6 +27,9 @@ class Listing:
     #: ``(index, file id)`` for files with more than one hard link, so the walker can count each
     #: once.
     links: list[tuple[int, int]] = field(default_factory=list)
+    #: ``(index, clone id)`` for files whose blocks are shared with APFS clones, so the walker can
+    #: count the shared space once. Only the bulk reader can tell.
+    clones: list[tuple[int, int]] = field(default_factory=list)
     #: Entries that couldn't be read, such as files that vanished mid-scan.
     errors: int = 0
     #: Subfolders skipped because another volume is mounted on them.

@@ -24,14 +24,22 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 | Not Scanned shrinks with Full Disk Access, then with an admin scan | — | **Not run yet:** needs `make cert`, the permission, and your password |
 | First scan after a restart | — | **Not measured:** every timing above had folder data cached |
 
-**Found by the acceptance test: APFS clones are counted once per copy.**
-- The scan of Extreme Pro adds up to 688.9 GB, but the volume uses 555.8 GB.
-- The 133 GB difference is files that share their blocks, such as MediaRater's exported clones.
-  `du` counts them the same way.
-- The CLI and the status bar now say so, rather than reporting "0 bytes not seen".
-- APFS reports a clone ID and a share count for each file (`ATTR_CMNEXT_CLONEID`,
-  `ATTR_CMNEXT_CLONE_REFCNT`), so clones could be counted once, like hard links. That's a choice
-  about what the map shows, so it's left for you to decide.
+**Found by the acceptance test, and fixed: APFS clones were counted once per copy.**
+- The scan of Extreme Pro added up to 688.9 GB on a volume using 555.8 GB, because files that
+  share blocks (such as MediaRater's exported clones) were each counted in full, as `du` counts
+  them.
+- **Now each clone group is counted once.** The bulk reader asks for `ATTR_CMNEXT_CLONEID` and
+  `ATTR_CMNEXT_CLONE_REFCNT`. The copy whose path sorts first carries the group's size, and the
+  others show 0 bytes. Trashing a copy hands the size to the next one, and rescans and saved
+  scans keep the groups.
+- **Extreme Pro:** 515.2 GB found (173.6 GB of clones counted once), so 40.6 GB isn't seen. The
+  drive has no snapshots. Of the 4 folders the scan can't read, its Trash (`.Trashes`) is the
+  likeliest place for that space.
+- **Macintosh HD:** 656.6 GB found, after 42.4 GB of clones in 61,554 copies were counted once.
+- **Speed:** asking for clone IDs costs nothing measurable (14.3 s with, 14.4 s without, on a
+  busier machine than the timings above).
+- **Changed copies:** a copy changed after cloning gets a clone ID of its own and counts in full,
+  so totals can run slightly high, never low.
 
 ### What's built
 
@@ -419,8 +427,9 @@ docs/                 PLAN.md, USER_GUIDE.md, DEVELOPER_GUIDE.md
 **Phase 3**
 
 - Duplicate finder (size first, then hashing), reusing MediaRater's hashing approach.
-- APFS clone awareness, so cloned files (such as MediaRater's exports) aren't counted as using
-  space twice.
+- ~~APFS clone awareness~~: done after v1 (see "Found by the acceptance test").
+- Counting changed copies of clones by their private space (`ATTR_CMNEXT_PRIVATESIZE`), so a copy
+  that's mostly shared isn't counted in full.
 
 ## Risks and things to check
 

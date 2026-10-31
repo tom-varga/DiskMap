@@ -103,6 +103,12 @@ def _summary(tree: Tree, logical: bool) -> None:
         click.echo("Other volumes, not entered: " + ", ".join(tree.mounts))
     if tree.hardlink_dupes:
         click.echo(f"{fmt_count(tree.hardlink_dupes, 'extra hard link')} counted once.")
+    copies, shared = tree.clones.counted_once()
+    if copies and not logical:
+        click.echo(
+            f"{fmt_size(shared)} in {fmt_count(copies, 'copy', 'copies')} shared with other files "
+            "(APFS clones), counted once."
+        )
 
 
 def _print_tree(d: Dir, depth: int, limit: int, logical: bool, indent: int = 0) -> None:

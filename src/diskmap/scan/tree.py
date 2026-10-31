@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from array import array
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -100,6 +100,122 @@ def join(base: str, parts: list[str]) -> str:
     return base.rstrip("/") + "/" + "/".join(parts)
 
 
+class Clone:
+    """One copy in a group of APFS clones: files that share the same blocks on disk."""
+
+    __slots__ = ("alloc", "clone_id", "dir", "index")
+
+    def __init__(self, d: Dir, index: int, clone_id: int, alloc: int) -> None:
+        self.dir = d
+        self.index = index
+        self.clone_id = clone_id
+        #: The copy's own allocated size, which every copy in the group shares.
+        self.alloc = alloc
+
+
+class Clones:
+    """Groups of APFS clones, so each group's shared space is counted once.
+
+    The copy whose path sorts first (the group's owner) keeps its size; the other copies show 0
+    bytes. Moving a copy to the Trash frees nothing while another copy is left, so when the owner
+    goes, the next copy takes over its size (see :meth:`rebalance`).
+
+    A copy changed after cloning gets a clone id of its own, so it counts in full even though most
+    of its blocks may still be shared: totals can run a little high, never low.
+    """
+
+    def __init__(self) -> None:
+        self.groups: dict[int, list[Clone]] = {}
+        self._by_dir: dict[int, list[Clone]] = {}
+
+    def __len__(self) -> int:
+        return sum(len(g) for g in self.groups.values())
+
+    def add(self, d: Dir, index: int, clone_id: int, alloc: int) -> None:
+        """Record file ``index`` of ``d`` as a copy in clone group ``clone_id``."""
+        c = Clone(d, index, clone_id, alloc)
+        self.groups.setdefault(clone_id, []).append(c)
+        self._by_dir.setdefault(id(d), []).append(c)
+
+    def find(self, d: Dir, index: int) -> tuple[Clone, list[Clone]] | None:
+        """Return file ``index`` of ``d`` and its group, if it's a clone."""
+        for c in self._by_dir.get(id(d), ()):
+            if c.index == index:
+                return c, self.groups[c.clone_id]
+        return None
+
+    def rebalance(self, clone_ids: Iterable[int], propagate: bool = True) -> None:
+        """Give each group's size to its owner and 0 to the other copies.
+
+        Args:
+            propagate: also update every parent folder's totals by the change. Leave off while a
+                scan is being built, before :meth:`Tree.add_totals`.
+        """
+        paths: dict[int, tuple[str, list[str]]] = {}
+
+        def key(c: Clone) -> tuple[str, str]:
+            known = paths.get(id(c.dir))
+            if known is None:
+                known = paths[id(c.dir)] = (c.dir.path(), c.dir.file_names())
+            return known[0], known[1][c.index]
+
+        for cid in set(clone_ids):
+            group = self.groups.get(cid)
+            if not group:
+                self.groups.pop(cid, None)
+                continue
+            group.sort(key=key)
+            for k, c in enumerate(group):
+                want = c.alloc if k == 0 else 0
+                delta = want - c.dir.sizes[c.index]
+                if delta:
+                    c.dir.sizes[c.index] = want
+                    if propagate:
+                        _shrink(c.dir, -delta, 0, 0)
+
+    def drop_file(self, d: Dir, index: int) -> int | None:
+        """Forget file ``index`` of ``d`` (about to be removed); return its group, if any.
+
+        Copies after it in the same folder move down one place, as the folder's arrays will.
+        """
+        found = None
+        for c in self._by_dir.get(id(d), ()):
+            if c.index == index:
+                found = c
+            elif c.index > index:
+                c.index -= 1
+        if found is None:
+            return None
+        self._by_dir[id(d)].remove(found)
+        self.groups[found.clone_id].remove(found)
+        return found.clone_id
+
+    def drop_dirs(self, dir_ids: set[int]) -> set[int]:
+        """Forget every copy in the given folders (by ``id()``); return the groups affected."""
+        affected = set()
+        for did in dir_ids & self._by_dir.keys():
+            for c in self._by_dir.pop(did):
+                self.groups[c.clone_id].remove(c)
+                affected.add(c.clone_id)
+        return affected
+
+    def absorb(self, other: Clones) -> set[int]:
+        """Take over every copy recorded in ``other``; return the groups affected."""
+        for group in other.groups.values():
+            for c in group:
+                self.add(c.dir, c.index, c.clone_id, c.alloc)
+        return set(other.groups)
+
+    def counted_once(self) -> tuple[int, int]:
+        """Return how many copies show 0 bytes, and the bytes not counted twice because of it."""
+        copies = shared = 0
+        for group in self.groups.values():
+            for c in group[1:]:
+                copies += 1
+                shared += c.alloc
+        return copies, shared
+
+
 @dataclass
 class Tree:
     """A scan's result.
@@ -123,6 +239,8 @@ class Tree:
     entry_errors: int = 0
     #: True if the scan was cancelled before it finished.
     cancelled: bool = False
+    #: Files sharing blocks with APFS clones (empty if the reader couldn't tell).
+    clones: Clones = field(default_factory=Clones)
 
     def dirs(self, top: Dir | None = None) -> Iterator[Dir]:
         """Yield ``top`` (default: the root) and every folder below it, parents first."""
@@ -169,6 +287,7 @@ class Tree:
 
     def remove_file(self, d: Dir, index: int) -> None:
         """Drop file ``index`` of folder ``d`` (after it was moved to the Trash), updating parents."""
+        clone_id = self.clones.drop_file(d, index)
         names = d.file_names()
         size, logical = d.sizes[index], d.logical[index]
         del names[index]
@@ -176,6 +295,9 @@ class Tree:
         # Copies, so a folder never shares arrays it changes (see _EMPTY).
         d.sizes, d.logical, d.mtimes = (_without(a, index) for a in (d.sizes, d.logical, d.mtimes))
         _shrink(d, size, logical, 1)
+        if clone_id is not None:
+            # If it was the copy carrying the group's size, another copy takes it over.
+            self.clones.rebalance([clone_id])
 
     def remove_dir(self, d: Dir) -> None:
         """Drop folder ``d`` and everything in it (after it was moved to the Trash).
@@ -186,15 +308,24 @@ class Tree:
         parent = d.parent
         if parent is None:
             raise ValueError("the root can't be removed")
+        affected = self.clones.drop_dirs({id(x) for x in self.dirs(d)})
         parent.dirs.remove(d)
         _shrink(parent, d.size, d.logical_size, d.count)
+        self.clones.rebalance(affected)
 
-    def replace(self, old: Dir, new: Dir) -> None:
-        """Put ``new`` (a fresh scan of the same folder) in place of ``old``, updating parents."""
+    def replace(self, old: Dir, new: Dir, clones: Clones | None = None) -> None:
+        """Put ``new`` (a fresh scan of the same folder) in place of ``old``, updating parents.
+
+        Args:
+            clones: the fresh scan's clones, merged with the rest of the tree's.
+        """
+        affected = self.clones.drop_dirs({id(x) for x in self.dirs(old)})
         new.name, new.parent = old.name, old.parent
         parent = old.parent
         if parent is None:
             self.root = new
+            if clones is not None:
+                self.clones = clones
             return
         parent.dirs[parent.dirs.index(old)] = new
         size, logical, count = new.size - old.size, new.logical_size - old.logical_size, new.count - old.count  # fmt: skip
@@ -204,6 +335,9 @@ class Tree:
             p.logical_size += logical
             p.count += count
             p = p.parent
+        if clones is not None:
+            affected |= self.clones.absorb(clones)
+        self.clones.rebalance(affected)
 
 
 def _without(a: array[int], index: int) -> array[int]:
