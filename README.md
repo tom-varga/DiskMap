@@ -3,8 +3,9 @@
 See where disk space goes, as a zoomable map of nested blocks sized by how much space each folder
 and file uses.
 
-**Status:** the scanner, the command line and the map work, including hovering, zooming, Quick
-Look and Move to Trash. The home screen comes next; see [the plan](docs/PLAN.md).
+**Status:** the app works end to end: a home page with your disks and recent scans, fast scans
+with progress, and a map you can hover, zoom and act on (Quick Look, Show in Finder, Move to
+Trash). Free space and "not scanned" blocks come next; see [the plan](docs/PLAN.md).
 
 - **Fast:** a whole Macintosh HD (2.9 million entries) scans in about 12 seconds, reading folders
   with macOS's bulk directory call from 8 threads.
@@ -24,7 +25,7 @@ Look and Move to Trash. The home screen comes next; see [the plan](docs/PLAN.md)
 
 ```bash
 uv sync
-diskmap gui                       # the map of the startup disk (or: diskmap gui ~/Library)
+diskmap gui                       # the app, on its home page (or: diskmap gui ~/Library)
 diskmap scan                      # the startup disk, largest items first
 diskmap scan ~/Library --depth 2  # any folder, two levels deep
 diskmap scan / --denied           # also list the folders that couldn't be read

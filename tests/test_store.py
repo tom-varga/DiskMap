@@ -58,3 +58,36 @@ def test_other_format_is_rejected(sample: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(store, "FORMAT", store.FORMAT + 1)
     with pytest.raises(ValueError, match="another version"):
         store.loads(data)
+
+
+def test_header_and_list(tmp_path: Path, sample: Path):
+    first = walker.scan(str(sample), display_root="/Shown")
+    store.save(first)
+    other = tmp_path / "other"
+    write(other / "x.bin", 5000)
+    second = walker.scan(str(other))
+    second.scanned_at = first.scanned_at + 10
+    store.save(second)
+    (store.support_dir() / "scans" / ("junk" + store.SUFFIX)).write_bytes(b"junk")
+
+    saved = store.list_saved()
+    assert [s.real_root for s in saved] == [str(other), str(sample)]  # newest first
+    head = store.read_header(store.path_for(str(sample)))
+    assert head.display_root == "/Shown"
+    assert (head.size, head.logical_size, head.count) == (
+        first.root.size,
+        first.root.logical_size,
+        first.root.count,
+    )
+
+    store.remove(saved[0].path)
+    assert [s.real_root for s in store.list_saved()] == [str(sample)]
+    store.remove(saved[0].path)  # already gone: no error
+
+
+def test_header_totals_follow_changes(sample: Path):
+    tree = walker.scan(str(sample))
+    docs = tree.find(str(sample / "docs"))
+    tree.remove_dir(docs)
+    path = store.save(tree)
+    assert store.read_header(path).size == tree.root.size

@@ -1,0 +1,93 @@
+"""The page shown while a scan runs: counts so far, the folder being read, and Cancel."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QElapsedTimer, Qt, Signal
+from PySide6.QtGui import QResizeEvent
+from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
+
+from ..units import fmt_count, fmt_size
+
+
+class ProgressPage(QWidget):
+    """Shows a scan's progress."""
+
+    cancelRequested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.title = QLabel()
+        font = self.title.font()
+        font.setPointSizeF(font.pointSizeF() + 6)
+        font.setBold(True)
+        self.title.setFont(font)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(460)
+        self.counts = QLabel()
+        self.note = QLabel()
+        self.note.setStyleSheet("color: gray")
+        self.current = QLabel()
+        self.current.setStyleSheet("color: gray")
+        self.current.setFixedWidth(560)
+        self.current.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cancel = QPushButton("Stop")
+        self.cancel.clicked.connect(self.cancelRequested)
+        self._total: int | None = None
+        self._clock = QElapsedTimer()
+        self._path = ""
+        box = QVBoxLayout(self)
+        box.addStretch(2)
+        for w in (self.title, self.bar, self.counts, self.current, self.note, self.cancel):
+            box.addWidget(w, 0, Qt.AlignmentFlag.AlignHCenter)
+            box.addSpacing(6)
+        box.addStretch(3)
+
+    def start(self, title: str, total: int | None, can_cancel: bool, note: str = "") -> None:
+        """Begin showing a new job.
+
+        Args:
+            total: bytes expected, when known (a whole volume), for a bar that fills up.
+                Otherwise the bar just shows activity.
+        """
+        self.title.setText(title)
+        self._total = total if total and total > 0 else None
+        self.bar.setRange(0, 1000 if self._total else 0)
+        self.bar.setValue(0)
+        self.counts.setText("")
+        self.current.setText("")
+        self._path = ""
+        self.note.setText(note)
+        self.note.setVisible(bool(note))
+        self.cancel.setVisible(can_cancel)
+        self.cancel.setEnabled(True)
+        self._clock.start()
+
+    def show_counts(self, files: int, dirs: int, nbytes: int, current: str) -> None:
+        """Show how far the scan has got."""
+        seconds = self._clock.elapsed() // 1000
+        self.counts.setText(
+            f"{fmt_count(files, 'file')} in {fmt_count(dirs, 'folder')}  ·  {fmt_size(nbytes)}"
+            f"  ·  {seconds} s"
+        )
+        if self._total:
+            self.bar.setValue(min(1000, round(nbytes * 1000 / self._total)))
+        self._path = current
+        self._elide()
+
+    def stopping(self) -> None:
+        """Show that Stop was pressed."""
+        self.cancel.setEnabled(False)
+        self.note.setText("Stopping…")
+        self.note.setVisible(True)
+
+    def _elide(self) -> None:
+        fm = self.current.fontMetrics()
+        self.current.setText(
+            fm.elidedText(self._path, Qt.TextElideMode.ElideMiddle, self.current.width() - 8)
+        )
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Keep the folder name fitted to the width."""
+        super().resizeEvent(event)
+        self._elide()

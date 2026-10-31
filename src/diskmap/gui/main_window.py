@@ -1,4 +1,4 @@
-"""The main window: a bar showing where you are, the map, and a status bar."""
+"""The main window: the home page, a scan's progress, or the map with its breadcrumb and status bar."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -28,9 +29,11 @@ from .. import finder
 from ..scan import access, store, volumes, walker
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
+from .home import HomePage
 from .items import Item, status_text, title
 from .jobs import STATUS_ERROR, JobContext, JobRunner
 from .map_view import MapView
+from .progress import ProgressPage
 
 log = logging.getLogger("diskmap.gui")
 
@@ -78,7 +81,7 @@ def ancestors(d: Dir) -> list[Dir]:
 
 
 class MainWindow(QMainWindow):
-    """One scan's map, with the menus to scan again or scan something else."""
+    """The home page, a scan in progress, or a scan's map, with the menus for all three."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -94,6 +97,8 @@ class MainWindow(QMainWindow):
         self._unsaved = False
         self._rescanning: Dir | None = None
         self._quick_look: subprocess.Popen[bytes] | None = None
+        self._return_to: QWidget | None = None
+        self._load_failed = False
 
         self.map = MapView()
         self.map.topChanged.connect(self._show_location)
@@ -102,6 +107,7 @@ class MainWindow(QMainWindow):
         self.map.activated.connect(self._on_activated)
         self.map.contextRequested.connect(self._on_context)
 
+        self.home_button = QToolButton()
         self.back_button = QToolButton()
         self.forward_button = QToolButton()
         self.crumb = QLabel()
@@ -110,17 +116,29 @@ class MainWindow(QMainWindow):
         self.crumb.linkActivated.connect(self._on_crumb)
         bar = QHBoxLayout()
         bar.setContentsMargins(8, 6, 10, 6)
+        bar.addWidget(self.home_button)
+        bar.addSpacing(4)
         bar.addWidget(self.back_button)
         bar.addWidget(self.forward_button)
         bar.addSpacing(6)
         bar.addWidget(self.crumb, 1)
-        central = QWidget()
-        layout = QVBoxLayout(central)
+        self.map_page = QWidget()
+        layout = QVBoxLayout(self.map_page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addLayout(bar)
         layout.addWidget(self.map, 1)
-        self.setCentralWidget(central)
+
+        self.home = HomePage()
+        self.home.openRequested.connect(self.open_path)
+        self.home.rescanRequested.connect(lambda path: self.open_path(path, rescan=True))
+        self.home.newScanRequested.connect(self.choose_folder)
+        self.progress = ProgressPage()
+        self.progress.cancelRequested.connect(self.stop_scan)
+        self.pages = QStackedWidget()
+        for page in (self.home, self.progress, self.map_page):
+            self.pages.addWidget(page)
+        self.setCentralWidget(self.pages)
 
         self.info = QLabel()
         self.statusBar().addWidget(self.info, 1)
@@ -137,6 +155,8 @@ class MainWindow(QMainWindow):
         self._progress = QTimer(self, interval=200)
         self._progress.timeout.connect(self._show_progress)
         self._build_menus()
+        self.home_button.setDefaultAction(self.act_home)
+        self.home_button.setText("Home")
         self.back_button.setDefaultAction(self.act_back)
         self.forward_button.setDefaultAction(self.act_forward)
         self.back_button.setText("‹")
@@ -154,12 +174,13 @@ class MainWindow(QMainWindow):
         self.act_stop = a("Stop Scan", "Ctrl+.", self.stop_scan)
         self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin, self.act_stop])  # fmt: skip
 
+        self.act_home = a("Home", "Ctrl+Shift+H", self.go_home)
         self.act_back = a("Back", "Ctrl+[", self.go_back)
         self.act_forward = a("Forward", "Ctrl+]", self.go_forward)
         self.act_up = a("Enclosing Folder", "Ctrl+Up", self.go_up)
         self.act_into = a("Zoom In", "Ctrl+Down", self.zoom_into_selection)
         self.act_top = a("Show Whole Scan", "Ctrl+Shift+Up", self.go_top)
-        self._menu("&Go", [self.act_back, self.act_forward, None, self.act_up, self.act_into, self.act_top])  # fmt: skip
+        self._menu("&Go", [self.act_home, None, self.act_back, self.act_forward, None, self.act_up, self.act_into, self.act_top])  # fmt: skip
 
         self.act_quick_look = a("Quick Look", "Space", self.quick_look)
         self.act_open_item = a("Open", "Ctrl+O", lambda: self._with_item(lambda i: finder.open_item(i.real_path)))  # fmt: skip
@@ -197,22 +218,31 @@ class MainWindow(QMainWindow):
         self.addAction(act)  # so the shortcut works even while its menu is closed
         return act
 
+    @property
+    def on_map(self) -> bool:
+        """Return True while the map is showing."""
+        return self.pages.currentWidget() is self.map_page
+
     def _update_actions(self) -> None:
         busy = self.runner.is_running()
-        have = self._target is not None
+        on_map = self.on_map
+        have = self._target is not None and on_map
+        nested = on_map and self.map.top is not None and self.map.top.parent is not None
         for act, on in (
             (self.act_open, not busy),
             (self.act_startup, not busy),
             (self.act_rescan, not busy and have),
             (self.act_admin, not busy and have),
             (self.act_stop, busy and self._scanner is not None),
-            (self.act_back, self._history_pos > 0),
-            (self.act_forward, 0 <= self._history_pos < len(self._history) - 1),
-            (self.act_up, self.map.top is not None and self.map.top.parent is not None),
-            (self.act_top, self.map.top is not None and self.map.top.parent is not None),
+            (self.act_home, self.pages.currentWidget() is not self.progress),
+            (self.act_back, on_map and self._history_pos > 0),
+            (self.act_forward, on_map and 0 <= self._history_pos < len(self._history) - 1),
+            (self.act_up, nested),
+            (self.act_top, nested),
+            (self.act_logical, on_map),
         ):
             act.setEnabled(on)
-        item = self.map.selected if self.tree is not None else None
+        item = self.map.selected if self.tree is not None and on_map else None
         single = item is not None and item.is_single
         # The scan's own top folder can't be trashed from inside its map.
         trashable = (
@@ -242,9 +272,11 @@ class MainWindow(QMainWindow):
         self._target = (real, display)
         self.root_name = volumes.display_name(real, display)
         self.setWindowTitle(f"DiskMap — {self.root_name}")
+        self._return_to = self.pages.currentWidget()
         saved = store.path_for(real)
         if not rescan and saved.exists():
-            self.map.set_message(f"Opening the saved scan of {self.root_name}…")
+            self.progress.start(f"Opening the saved scan of {self.root_name}…", None, False)
+            self._show_page(self.progress)
             self.runner.start("load", f"load {saved}", _load_job, saved)
             self._update_actions()
         else:
@@ -266,7 +298,15 @@ class MainWindow(QMainWindow):
         if self._target is None or self.runner.is_running():
             return
         real, display = self._target
-        self.map.set_message("Waiting for an administrator's password…")
+        self._return_to = self.pages.currentWidget()
+        self.progress.start(
+            f"Scanning {self.root_name} as an administrator…",
+            None,
+            False,
+            note="macOS asks for an administrator's password first. "
+            "Progress isn't shown for administrator scans.",
+        )
+        self._show_page(self.progress)
         self.runner.start("admin-scan", f"admin scan {real}", _admin_job, real, display)
         self._update_actions()
 
@@ -274,12 +314,17 @@ class MainWindow(QMainWindow):
         """Stop a scan in progress. The map keeps showing the previous scan."""
         if self._scanner is not None:
             self._scanner.cancel()
+            self.progress.stopping()
 
     def _scan(self) -> None:
         assert self._target is not None
         real, display = self._target
         self._scanner = walker.Scanner(real, display_root=display)
-        self.map.set_message(f"Scanning {self.root_name}…")
+        if self.pages.currentWidget() is not self.progress:
+            self._return_to = self.pages.currentWidget()
+        vol = volumes.scanned_volume(real)
+        self.progress.start(f"Scanning {self.root_name}…", vol.used if vol else None, True)
+        self._show_page(self.progress)
         self.runner.start("scan", f"scan {real}", _scan_job, self._scanner)
         self._progress.start()
         self._update_actions()
@@ -288,14 +333,11 @@ class MainWindow(QMainWindow):
         if self._scanner is None:
             return
         p = self._scanner.progress()
-        self.map.set_message(
-            f"Scanning {self.root_name}…\n\n{fmt_count(p.files, 'file')} in "
-            f"{fmt_count(p.dirs, 'folder')}, {fmt_size(p.bytes)}"
-        )
-        self.info.setText(p.current)
+        self.progress.show_counts(p.files, p.dirs, p.bytes, p.current)
 
     def _on_result(self, job_id: str, payload: object) -> None:
         if job_id == "load" and payload is None:
+            self._load_failed = True
             QTimer.singleShot(0, self._scan)  # the runner is still finishing this job
             return
         if job_id == "rescan-folder":
@@ -317,9 +359,14 @@ class MainWindow(QMainWindow):
             err = self.runner.last_error
             if not isinstance(err, access.AdminScanCancelled):
                 QMessageBox.warning(self, "DiskMap", f"That didn't finish:\n\n{err}")
-        self.map.set_message("")
-        if self.tree is None and job_id != "load":
-            self.map.set_message("Nothing scanned yet. Choose File › New Scan…")
+        if self.pages.currentWidget() is self.progress and not self._load_failed:
+            # Stopped or failed: go back to where the scan was started from.
+            back = self._return_to if self._return_to is not self.progress else None
+            if back is self.map_page and self.tree is not None:
+                self._show_page(self.map_page)
+            else:
+                self.go_home()
+        self._load_failed = False
         self._update_actions()
         if self._unsaved and job_id != "save":
             self._save()
@@ -333,6 +380,7 @@ class MainWindow(QMainWindow):
         self._history_pos = -1
         self.map.root_label = self.root_name
         self.map.set_tree(tree)
+        self._show_page(self.map_page)
         self.show_summary()
 
     def _save(self) -> None:
@@ -345,6 +393,26 @@ class MainWindow(QMainWindow):
         self._unsaved = False
         self.runner.start("save", "save scan", _save_job, self.tree)
         self._update_actions()
+
+    # Pages
+
+    def _show_page(self, page: QWidget) -> None:
+        self.pages.setCurrentWidget(page)
+        if page is self.map_page:
+            self.statusBar().show()
+            self._show_location(self.map.top)
+            self.map.setFocus()
+        else:
+            self.statusBar().hide()
+        self._update_actions()
+
+    def go_home(self) -> None:
+        """Show the home page: disks, recent scans and access."""
+        if self.pages.currentWidget() is self.progress and self.runner.is_running():
+            return
+        self.home.refresh()
+        self.setWindowTitle("DiskMap")
+        self._show_page(self.home)
 
     # Moving around
 

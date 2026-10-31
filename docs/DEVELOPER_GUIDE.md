@@ -14,7 +14,9 @@ src/diskmap/
     treemap.py      squarified layout with title strips, detail limit, hit testing (no Qt)
   gui/
     __init__.py     run_gui()
-    main_window.py  breadcrumb, map, status bar, menus, history; runs jobs on the JobRunner
+    main_window.py  pages (home, progress, map), menus, history; runs jobs on the JobRunner
+    home.py         HomePage: location tiles, Recent Scans, the access banner
+    progress.py     ProgressPage: a running scan's counts, folder and Stop button
     map_view.py     MapView: lays out and paints the map; hover, selection, tooltips, clicks
     items.py        Item: what a block stands for, and its tooltip and status text
     colours.py      one hue per top-level folder, shaded by depth
@@ -107,6 +109,24 @@ Qt.
 scans. If the saved scan can't be read, it scans instead. A `QTimer` polls `Scanner.progress()`
 during a scan. A stopped scan leaves the previous map in place and isn't saved.
 
+## Pages
+
+`MainWindow` holds a `QStackedWidget` with three pages:
+- **`home`** is what the app opens to.
+- **`progress`** shows while a scan or a load runs.
+- **`map_page`** holds the breadcrumb bar and the map.
+
+The status bar only shows with the map. The Go, Item and View actions only work there.
+
+- **Starting a scan** remembers the page it started from (`_return_to`). Success shows the map. A
+  stop or a failure goes back to that page: the map if there's a tree to show, otherwise home.
+- **If a saved scan can't be read,** a fresh scan starts. The progress page stays up throughout
+  (`_load_failed`).
+- **Recent Scans reads only each file's header** (`store.list_saved`). The header carries the
+  shown root and the totals. A location tile says when it was last scanned, by matching
+  `scan_target(path)` against those headers.
+- **Remove deletes DiskMap's saved scan file** and nothing else.
+
 ## Interaction
 
 - **`MapView` reports, and `MainWindow` decides.** The view emits `hoverChanged`,
@@ -166,6 +186,9 @@ during a scan. A stopped scan leaves the previous map in place and isn't saved.
 
 - GUI tests run offscreen (`QT_QPA_PLATFORM` is set at the top of `tests/conftest.py`). Modal
   dialogs are patched out, because one would hang the offscreen event loop.
+- Tests that look at the progress page patch `Scanner.run` to wait until it's stopped.
+- `QMouseEvent.pos()` is deprecated in PySide6; use `event.position()`. The suite passes with
+  `-W error::DeprecationWarning`.
 - `QTest.mouseMove` doesn't reach widgets on the offscreen platform, so hover tests send a real
   `QMouseEvent` with `QApplication.sendEvent`. Clicks and double-clicks work through `QTest`.
 - Tests never use the real Trash: `finder.trash` is replaced by a function that deletes the test

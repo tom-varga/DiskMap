@@ -34,7 +34,7 @@ def main() -> None:
 @main.command()
 @click.argument("path", required=False, type=click.Path(exists=True, file_okay=False))
 def gui(path: str | None) -> None:
-    """Open the map of PATH (default: the startup disk), using its saved scan if there is one."""
+    """Open DiskMap: the map of PATH (from its saved scan if there is one), or the home page."""
     # Imported lazily so PySide6 never loads for plain CLI use.
     from .gui import run_gui
 

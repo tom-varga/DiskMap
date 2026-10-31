@@ -18,7 +18,7 @@ APP_VERSION = __version__
 
 
 def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
-    """Start the Qt application and show the map of ``path`` (default: the startup disk).
+    """Start the Qt application, showing the map of ``path``, or the home page without one.
 
     Returns:
         The event loop's exit code. If a QApplication already exists (as under pytest-qt), the
@@ -38,7 +38,10 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
 
     window = MainWindow()
     window.show()
-    window.open_path(path or "/")
+    if path:
+        window.open_path(path)
+    else:
+        window.go_home()
     return int(app.exec()) if owns_app else 0
 
 

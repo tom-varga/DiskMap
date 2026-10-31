@@ -8,7 +8,7 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 
 ## Status (2026-10-31)
 
-**Milestones 1, 2, 4 and 5 are built, and milestone 3 is partly done.** `make ci` passes (90 tests).
+**Milestones 1, 2, 4, 5 and 6 are built, and milestone 3 is partly done.** `make ci` passes (103 tests).
 
 - **The full scan of Macintosh HD:**
   - 2.57M files in 340k folders, 697.3 GB, in 11.9 s
@@ -35,6 +35,20 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
     Path, Rescan This Folder and Move to Trash (⌘⌫). Trashing asks first, updates the map and the
     saved scan, and leaves the item in the Trash so Put Back works.
   - Scan Folder… is now **New Scan…** (⌘N), because ⌘O opens the selected item.
+- **The home page (milestone 6):**
+  - DiskMap opens to it, or to the map when `diskmap gui PATH` names a folder. Go › Home (⇧⌘H)
+    and the Home button return to it.
+  - **Locations** shows every mounted disk with a used/free bar, plus your home folder. Each says
+    when it was last scanned. Clicking one opens its saved scan, or scans it.
+  - **Recent Scans** lists saved scans, newest first, with their size and date, and has Open,
+    Rescan and Remove buttons. Remove forgets the saved scan only.
+  - **The access banner** says whether DiskMap has Full Disk Access, and offers to turn it on. Once
+    it's on, the banner points to Rescan as Administrator for the rest.
+  - **A progress page** replaces the map during a scan. It shows the counts, the size so far, the
+    elapsed time and the folder being read, with a Stop button. Whole-volume scans get a bar that
+    fills up against the volume's used space. Stopping returns to wherever the scan started.
+  - **Saved-scan format 2** adds the shown root and the totals to the header, so the list reads
+    only headers. Format-1 files are left out of the list and scanned again when opened.
 - **Milestone 3 so far:**
   - **Full Disk Access detection works.** From a terminal it reports the terminal app's permission.
   - **`make app` builds a 101 MB `DiskMap.app`.** It signs the app with the `make cert` identity
