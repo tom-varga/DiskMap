@@ -172,7 +172,7 @@ def test_find_next_shows_each_match_largest_first(qtbot, window: MainWindow, sam
 def test_a_small_match_is_zoomed_to(qtbot, window: MainWindow, sample: Path):
     type_search(window, "big.bin")
     window.find_next()
-    box = window.map.find_box(window.map.matches.hits[0])
+    box = window.map.box_for(window.map.matches.hits[0].dir, window.map.matches.hits[0].index)
     assert box is not None and box.kind == tm.FILE and box.name == "big.bin"
     assert box.w >= 40 and box.h >= 24  # big enough to see
     assert window.map.selected.name == "big.bin"

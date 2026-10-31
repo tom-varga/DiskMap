@@ -451,7 +451,7 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
       selecting it. ⇧⌘G goes back. Esc clears the search.
     - It runs in the background as you type, after a 250 ms pause, since a whole disk takes about
       0.4 s.
-11. **The list panel, with the largest files** (feature 2):
+11. **The list panel, with the largest files** (feature 2). **Built 2026-10-31.**
     - A panel beside the map (View ▸ Show List, ⌘L), in a resizable split. Its tabs grow over the
       next milestones: **Largest**, **Kinds**, **Changes**, **Duplicates**.
     - **Largest:** the 500 largest files in the folder shown, so it follows zoom.

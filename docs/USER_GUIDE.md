@@ -15,6 +15,7 @@ Time Machine's local snapshots to free space, again only when you ask (see
 - [Reading the map](#reading-the-map)
 - [Moving around](#moving-around)
 - [Searching](#searching)
+- [The list beside the map](#the-list-beside-the-map)
 - [Doing something with an item](#doing-something-with-an-item)
 - [What the sizes mean](#what-the-sizes-mean)
 - [Seeing everything](#seeing-everything)
@@ -102,6 +103,31 @@ they take.
   or the folder that's too small to show its contents.
 - **Escape** in the search field clears it. The search runs again by itself after Move to Trash
   or a rescan.
+
+## The list beside the map
+
+Click the **List** button at the top right, or choose **View ▸ Show List** (⌘L), to open a panel
+beside the map; the button stays pressed while it's open, and clicking it again closes it. Drag
+the panel's edge to make it wider or narrower; DiskMap remembers whether it's open and how wide.
+
+**Largest** lists the 500 largest files in the folder the map shows, largest first. It finds what
+the map hides: hundreds of big files scattered over many folders, each too small to stand out.
+
+- **Filters:** a minimum size (100 MB at first), and **Not modified for** 1, 2 or 5 years, for
+  finding what you've forgotten about. The line at the bottom says how many files pass, and how
+  much they take, even when there are more than 500.
+- **Columns:** Name, Size, Modified, and the folder it's in. Click a heading to sort by it, and
+  drag the line between two headings to make a column wider.
+- **Pointing at a row** points the file out on the map: the rest of the map dims a little, and
+  the file's block gets an orange outline. A file too small for a block of its own lights up the
+  block it's merged into. The status bar shows its full path.
+- **Choosing a row** selects the file, and keeps it pointed out until you select something else on
+  the map. **Space** previews it, and right-clicking a row gives the same menu as on the map, Move
+  to Trash included.
+- **Double-clicking a row** zooms the map into the file's folder.
+- **The list always shows the folder the map shows:** zoom in, go back or click the path above the
+  map, and the list follows.
+- Items on the ignore list are left out, as on the map.
 
 ## Doing something with an item
 
@@ -235,6 +261,7 @@ The ignore list only changes the map. Scans still read everything.
 | ⌘↑ | Enclosing Folder |
 | ⌘↓ | Zoom In |
 | ⇧⌘↑ | Show Whole Scan |
+| ⌘L | Show List |
 | ⌘F | Find (the search field) |
 | ⌘G / ⇧⌘G | Find Next / Find Previous |
 | Space | Quick Look |

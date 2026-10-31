@@ -17,6 +17,7 @@ from PySide6.QtGui import (
     QLinearGradient,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPaintEvent,
     QPen,
     QPixmap,
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..layout import treemap as tm
 from ..layout.ignore import NOTHING, Ignore
-from ..layout.search import Hit, Matches
+from ..layout.search import Matches
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
 from . import colours
@@ -41,6 +42,9 @@ _HOVER = QColor(255, 255, 255, 200)
 #: Search: what covers blocks that don't match, and the outline round those that do.
 _DIM = QColor(0, 0, 0, 125)
 _MATCH = QColor("#ffd60a")
+#: The spotlight on one file chosen in the list: a lighter dimming, and its outline.
+_SPOT_DIM = QColor(0, 0, 0, 90)
+_SPOT = QColor("#ff9f0a")
 
 
 class MapView(QWidget):
@@ -83,10 +87,15 @@ class MapView(QWidget):
         #: The current search's results, and its cached highlighting.
         self.matches: Matches | None = None
         self._overlay: QPixmap | None = None
+        #: A file (folder, index) or folder (folder, -1) to point out, such as a row of the list.
+        self.spotlight: tuple[Dir, int] | None = None
         self._message = ""
         self._hover: tm.Box | None = None
         self._selected: tm.Box | None = None
         self._selected_key: tuple[int, int, int] | None = None
+        #: A file or folder selected from outside the map (the list, a search) that has no block of
+        #: its own, being merged into a block of small items. It has no outline.
+        self._selected_item: Item | None = None
         self._font = QFont(self.font())
         self._font.setPointSizeF(10.5)
         self._small_font = QFont(self._font)
@@ -109,6 +118,7 @@ class MapView(QWidget):
         """Show ``tree``, starting at folder ``top`` (default: its root)."""
         if tree is not self.tree:
             self._selected_key = None
+        self._selected_item = None
         self.tree = tree
         self.top = top or (tree.root if tree else None)
         self._regroup()
@@ -148,31 +158,68 @@ class MapView(QWidget):
         self._overlay = None
         self.update()
 
-    def find_box(self, hit: Hit) -> tm.Box | None:
-        """Return the block that shows ``hit`` in the current layout.
+    def box_for(self, d: Dir, index: int = -1) -> tm.Box | None:
+        """Return the block of file ``index`` of folder ``d`` in the current layout.
 
-        If the match has no block of its own, this is the block it's merged into: its folder's
-        small items, or a folder too small to show what's in it.
+        With ``index`` -1, the block of folder ``d`` itself. None if it has no block of its own.
         """
         root = self.ensure_layout()
         if root is None:
             return None
-        found: tm.Box | None = None
-        for b in root.walk():
-            if hit.is_folder and b.kind == tm.FOLDER and b.dir is hit.dir:
-                return b
-            if (
-                not hit.is_folder
-                and b.kind == tm.FILE
-                and b.dir is hit.dir
-                and b.index == hit.index
-            ):
-                return b
-            if b.kind == tm.SMALL and b.dir is hit.folder:
-                found = b
-            elif b.kind == tm.FOLDER and not b.children and _holds(b.dir, hit.dir):
-                found = found or b
-        return found
+        kind = tm.FOLDER if index < 0 else tm.FILE
+        return next(
+            (b for b in root.walk() if b.kind == kind and b.dir is d and b.index == index), None
+        )
+
+    def box_holding(self, d: Dir, index: int = -1) -> tm.Box | None:
+        """Return the block that shows file ``index`` of ``d`` (or folder ``d``, for -1).
+
+        That's its own block if it has one. Otherwise it's the block it's merged into: its
+        folder's small items, or the innermost folder too small to show what's in it. None if it
+        isn't in the folder shown.
+        """
+        own = self.box_for(d, index)
+        if own is not None:
+            return own
+        root = self.ensure_layout()
+        if root is None:
+            return None
+        chain: set[int] = set()
+        node: Dir | None = d
+        while node is not None:
+            chain.add(id(node))
+            node = node.parent
+        if id(root.dir) not in chain:
+            return None
+        box = root
+        while True:
+            inner = next(
+                (c for c in box.children if c.kind == tm.FOLDER and id(c.dir) in chain), None
+            )
+            if inner is None:
+                # No block leads further in: it (or the folder holding it) is among this
+                # folder's small items, or the folder is too small to show what's in it.
+                small = next((c for c in box.children if c.kind == tm.SMALL), None)
+                return small or box
+            box = inner
+
+    def set_spotlight(self, spot: tuple[Dir, int] | None) -> None:
+        """Point out a file or folder on the map: (folder, file index), or (folder, -1)."""
+        if spot != self.spotlight:
+            self.spotlight = spot
+            self.update()
+
+    def select_item(self, item: Item) -> None:
+        """Select ``item``: its block if it has one, otherwise the item itself, unoutlined."""
+        box = self.box_for(item.dir, item.index) if item.is_single else None
+        if box is not None:
+            self.select(box)
+            return
+        self._update_box(self._selected)
+        self._selected = None
+        self._selected_item = item
+        self._selected_key = item.key()
+        self.selectionChanged.emit(item)
 
     def set_view(self, ignore: Ignore, extras: list[tm.Extra]) -> None:
         """Set what to leave out and what to show beside the root, then draw again."""
@@ -182,6 +229,9 @@ class MapView(QWidget):
 
     def refresh(self) -> None:
         """Lay out and draw again, after the tree changed in place (such as a file trashed)."""
+        if self._selected_item is not None:
+            self._selected_item = self._selected_key = None
+        self.spotlight = None  # its index may point at another file now
         self._regroup()
         self._invalidate()
         self.topChanged.emit(self.top)
@@ -211,14 +261,17 @@ class MapView(QWidget):
     def selected(self) -> Item | None:
         """Return the selected item, if it's on the map."""
         self.ensure_layout()
-        if self._selected is None or self.tree is None:
+        if self.tree is None:
             return None
+        if self._selected is None:
+            return self._selected_item
         return item_for(self._selected, self.tree)
 
     def select(self, box: tm.Box | None) -> None:
         """Select ``box`` (or nothing)."""
-        if box is self._selected:
+        if box is self._selected and self._selected_item is None:
             return
+        self._selected_item = None
         self._update_box(self._selected)
         self._selected = box
         self._selected_key = item_for(box, self.tree).key() if box and self.tree else None
@@ -268,7 +321,9 @@ class MapView(QWidget):
             (b for b in root.walk() if b.kind == kind and id(b.dir) == dir_id and b.index == index),
             None,
         )
-        if self._selected is None:
+        if self._selected is not None:
+            self._selected_item = None
+        elif self._selected_item is None:
             self._selected_key = None
             self.selectionChanged.emit(None)
 
@@ -362,6 +417,20 @@ class MapView(QWidget):
             if self._overlay is None:
                 self._overlay = self.render_overlay()
             p.drawPixmap(0, 0, self._overlay)
+        if self.spotlight is not None:
+            spot = self.box_holding(*self.spotlight)
+            if spot is not None:
+                r = QRectF(spot.x, spot.y, spot.w, spot.h)
+                rest = QPainterPath()
+                rest.addRect(QRectF(self.rect()))
+                hole = QPainterPath()
+                hole.addRect(r)
+                p.fillPath(rest.subtracted(hole), _SPOT_DIM)
+                # At least 12 points across, so even a sliver of a block can be seen.
+                grow = max(0.0, (12 - min(r.width(), r.height())) / 2)
+                p.setPen(QPen(_SPOT, 3))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRect(r.adjusted(-grow, -grow, grow, grow).adjusted(1.5, 1.5, -1.5, -1.5))
         if self._hover is not None and self._hover is not self._selected:
             self._outline(p, self._hover, _HOVER, 2)
         if self._selected is not None:
@@ -429,16 +498,6 @@ class MapView(QWidget):
             _Painter(p, self._font, self._small_font).paint(box)
             p.end()
         return pm
-
-
-def _holds(outer: Dir, d: Dir) -> bool:
-    """Return True if folder ``d`` is ``outer`` or inside it."""
-    node: Dir | None = d
-    while node is not None:
-        if node is outer:
-            return True
-        node = node.parent
-    return False
 
 
 class _Painter:

@@ -15,6 +15,7 @@ src/diskmap/
     treemap.py      squarified layout with title strips, detail limit, hit testing (no Qt)
     ignore.py       the ignore list: name patterns and folder paths -> Ignore
     search.py       Search: names matching a query, done a slice at a time; Matches.lit() (no Qt)
+    largest.py      largest_files(): the largest files under a folder, with filters (no Qt)
   gui/
     __init__.py     run_gui()
     main_window.py  pages (home, progress, map), menus, history; runs jobs on the JobRunner
@@ -27,6 +28,8 @@ src/diskmap/
     items.py        Item: what a block stands for; describe() gives its hover card, status text
     hover_card.py   HoverCard: the card beside the mouse, with folder and file icons
     find.py         SearchField and Finder: runs a search in slices on the GUI thread
+    action_button.py  ActionButton: a native push button that stands for a QAction
+    list_panel.py   ListPanel beside the map: the Largest tab (later Kinds, Changes, Duplicates)
     quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
     colours.py      one hue per top-level folder, shaded by depth
     jobs.py         JobRunner (single-slot, from MediaRater)
@@ -244,12 +247,28 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   - **Cost:** none measurable.
 - **`os.scandir` stops scaling at about 4 threads** because of the GIL. The bulk reader does more
   per system call, with less Python work per entry, and keeps scaling to 8.
+- **On macOS a `QToolButton` is a plain rectangle,** while a `QPushButton` is the native rounded
+  button. Only tool buttons have `setDefaultAction`, so `ActionButton` gives push buttons the same
+  tie to an action: its `iconText` (the text without "…", or a short label such as "List"),
+  tooltip, enabled and checked state. A button retakes its action's tooltip whenever the action
+  changes, so tooltips are set on the actions.
 - **`QAction.triggered` passes `checked`** (False) to its slot. A slot with a default argument,
   such as `find_next(step=1)`, gets `step=False` and does nothing. Connect through a `lambda`.
 - **Searching names:** each folder's file names are one NUL-joined string, so one regular
   expression per folder finds whole names between NULs (`(?:(?<=\0)|^)…(?=\0|$)`), and the file's
   index is the count of NULs before the match. A whole disk takes about 1 s. `Finder` runs it in
   12 ms slices on the GUI thread, so the tree is never read from two threads.
+- **Selecting something with no block of its own:** a file merged into a block of small items
+  (or a hard link counted as 0 bytes) can still be chosen in the list or by a search.
+  `MapView.select_item()` keeps it as the selection without an outline. `selected` returns it,
+  so every item action works on it unchanged.
+- **The list's folder** is always the map's (`topChanged`), so every row is somewhere on the map
+  and pointing at one can light it up. `ListPanel` keeps it as a path, so it finds the folder again
+  after the tree is changed or replaced. Choosing a row never zooms; double-clicking does.
+- **The spotlight** (`MapView.set_spotlight`) is drawn straight onto the widget each paint, not
+  cached: a dimmed rectangle with a hole, and an outline grown to at least 12 points.
+  `box_holding()` finds the block that shows a file: its own, or the small-items block or the
+  too-small folder it's merged into.
 - **Search highlighting is its own pixmap** over the map: dim everywhere, then cleared over each
   match and over the title strips of folders holding matches. Searching never redraws the map.
 - **`qlmanage -p` crashes on every movie on macOS 27,** with an exception in AVKit

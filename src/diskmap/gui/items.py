@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from dataclasses import dataclass
 
@@ -55,34 +56,46 @@ class Item:
         return (self.kind, id(self.dir), self.index)
 
 
+def folder_item(tree: Tree, d: Dir, logical: bool = False) -> Item:
+    """Describe folder ``d`` of ``tree``, whether or not it has a block on the map."""
+    size = d.logical_size if logical else d.size
+    return Item(tm.FOLDER, d, -1, d.name, size, d.path(), tree.real_path(d), d.mtime)
+
+
+def file_item(tree: Tree, d: Dir, index: int, logical: bool = False) -> Item:
+    """Describe file ``index`` of folder ``d``, whether or not it has a block on the map."""
+    name = d.file_names()[index]
+    copies = shared = 0
+    counted_at = ""
+    found = tree.clones.find(d, index)
+    if found is not None:
+        clone, group = found
+        copies, shared = len(group) - 1, clone.alloc
+        owner = group[0]
+        if owner is not clone:
+            counted_at = join(owner.dir.path(), [owner.dir.file_names()[owner.index]])
+    return Item(
+        tm.FILE,
+        d,
+        index,
+        name,
+        (d.logical if logical else d.sizes)[index],
+        join(d.path(), [name]),
+        join(tree.real_path(d), [name]),
+        d.mtimes[index],
+        copies,
+        shared,
+        counted_at,
+    )
+
+
 def item_for(box: tm.Box, tree: Tree) -> Item:
     """Describe what ``box`` stands for."""
     d = box.dir
     if box.kind == tm.FOLDER:
         return Item(tm.FOLDER, d, -1, box.name, box.size, d.path(), tree.real_path(d), d.mtime)
     if box.kind == tm.FILE:
-        copies = shared = 0
-        counted_at = ""
-        found = tree.clones.find(d, box.index)
-        if found is not None:
-            clone, group = found
-            copies, shared = len(group) - 1, clone.alloc
-            owner = group[0]
-            if owner is not clone:
-                counted_at = join(owner.dir.path(), [owner.dir.file_names()[owner.index]])
-        return Item(
-            tm.FILE,
-            d,
-            box.index,
-            box.name,
-            box.size,
-            join(d.path(), [box.name]),
-            join(tree.real_path(d), [box.name]),
-            d.mtimes[box.index],
-            copies,
-            shared,
-            counted_at,
-        )
+        return dataclasses.replace(file_item(tree, d, box.index), name=box.name, size=box.size)
     if box.kind in tm.EXTRAS:
         return Item(box.kind, d, -1, box.name, box.size, "", "", 0)
     return Item(box.kind, d, box.index, "", box.size, d.path(), tree.real_path(d), 0)

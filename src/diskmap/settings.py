@@ -29,6 +29,9 @@ class Settings:
     window_geometry: str = ""
     #: Keep earlier scans of each root when a new one replaces it, for comparing later.
     keep_earlier_scans: bool = True
+    #: Show the list panel beside the map, and how wide it was last (0: not yet set).
+    show_list: bool = False
+    list_width: int = 0
 
     @classmethod
     def load(cls) -> Settings:
@@ -55,6 +58,12 @@ class Settings:
             keep = data.get("keep_earlier_scans")
             if isinstance(keep, bool):
                 s.keep_earlier_scans = keep
+            show_list = data.get("show_list")
+            if isinstance(show_list, bool):
+                s.show_list = show_list
+            width = data.get("list_width")
+            if isinstance(width, int) and not isinstance(width, bool):
+                s.list_width = width
         return s
 
     def save(self) -> None:

@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QStackedWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -29,15 +29,26 @@ from .. import __version__ as APP_VERSION
 from .. import finder
 from ..layout import ignore
 from ..layout import treemap as tm
-from ..layout.search import Hit, Matches
+from ..layout.search import Matches
 from ..scan import access, store, unseen, volumes, walker
 from ..scan.tree import Dir, Tree, join
 from ..settings import Settings
 from ..units import fmt_count, fmt_size
+from .action_button import ActionButton
 from .find import Finder, SearchField
 from .home import HomePage
-from .items import Card, Item, describe, describe_unseen, status_text, title
+from .items import (
+    Card,
+    Item,
+    describe,
+    describe_unseen,
+    file_item,
+    folder_item,
+    status_text,
+    title,
+)
 from .jobs import STATUS_ERROR, JobContext, JobRunner
+from .list_panel import ListPanel
 from .map_view import MapView
 from .preferences import PreferencesDialog
 from .progress import ProgressPage
@@ -46,6 +57,8 @@ from .unseen_dialog import UnseenDialog
 
 log = logging.getLogger("diskmap.gui")
 
+#: The list panel's width the first time it's shown, at most.
+LIST_WIDTH = 520
 WAITING_FOR_PASSWORD = "Waiting for an administrator's password…"
 LOCKED_TEXT = "Scan Locked Folders as Administrator…"
 
@@ -88,12 +101,6 @@ def _folder_job(ctx: JobContext, real: str, display: str) -> Tree:
 
 def _save_job(ctx: JobContext, tree: Tree) -> None:
     store.save(tree)
-
-
-def _shows(box: tm.Box, hit: Hit) -> bool:
-    """Return True if ``box`` is the match's own block, big enough to see and read."""
-    own = (box.kind == tm.FOLDER) if hit.is_folder else (box.kind == tm.FILE)
-    return own and box.w >= 40 and box.h >= 24
 
 
 def ancestors(d: Dir) -> list[Dir]:
@@ -141,14 +148,15 @@ class MainWindow(QMainWindow):
         self.map = MapView()
         self.map.describe = self._describe
         self.map.topChanged.connect(self._show_location)
+        self.map.topChanged.connect(self._list_follows)
         self.map.hoverChanged.connect(self._show_item)
         self.map.selectionChanged.connect(self._on_selection)
         self.map.activated.connect(self._on_activated)
         self.map.contextRequested.connect(self._on_context)
 
-        self.home_button = QToolButton()
-        self.back_button = QToolButton()
-        self.forward_button = QToolButton()
+        self.home_button = ActionButton()
+        self.back_button = ActionButton()
+        self.forward_button = ActionButton()
         self.crumb = QLabel()
         self.crumb.setTextFormat(Qt.TextFormat.RichText)
         self.crumb.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
@@ -161,15 +169,18 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.forward_button)
         bar.addSpacing(6)
         bar.addWidget(self.crumb, 1)
-        self.rescan_button = QToolButton()
-        self.admin_button = QToolButton()
-        self.locked_button = QToolButton()
+        self.rescan_button = ActionButton()
+        self.admin_button = ActionButton()
+        self.locked_button = ActionButton()
         bar.addWidget(self.rescan_button)
         bar.addWidget(self.locked_button)
         bar.addWidget(self.admin_button)
         bar.addSpacing(10)
         self.search = SearchField()
         bar.addWidget(self.search)
+        bar.addSpacing(6)
+        self.list_button = ActionButton()
+        bar.addWidget(self.list_button)
         self.finder = Finder(self.search, self)
         self.finder.started.connect(self._search_started)
         self.finder.finished.connect(self._search_finished)
@@ -184,7 +195,20 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addLayout(bar)
-        layout.addWidget(self.map, 1)
+        self.panel = ListPanel()
+        self.panel.fileChosen.connect(self._list_chosen)
+        self.panel.fileHovered.connect(self._list_hovered)
+        self.panel.fileOpened.connect(self._list_opened)
+        self.panel.contextRequested.connect(self._list_context)
+        #: The file chosen in the list, which the map keeps in its spotlight while it's selected.
+        self._list_choice: tuple[Dir, int] | None = None
+        self.split = QSplitter(Qt.Orientation.Horizontal)
+        self.split.addWidget(self.map)
+        self.split.addWidget(self.panel)
+        self.split.setStretchFactor(0, 2)
+        self.split.setStretchFactor(1, 1)
+        self.split.setChildrenCollapsible(False)
+        layout.addWidget(self.split, 1)
 
         self.home = HomePage()
         self.home.openRequested.connect(self.open_path)
@@ -212,21 +236,29 @@ class MainWindow(QMainWindow):
         self._progress = QTimer(self, interval=200)
         self._progress.timeout.connect(self._show_progress)
         self._build_menus()
+        # Short labels for the buttons; the menus keep the actions' full names.
+        self.act_back.setIconText("‹")
+        self.act_forward.setIconText("›")
         self.home_button.setDefaultAction(self.act_home)
-        self.home_button.setText("Home")
         self.back_button.setDefaultAction(self.act_back)
         self.forward_button.setDefaultAction(self.act_forward)
-        self.back_button.setText("‹")
-        self.forward_button.setText("›")
+        for b in (self.back_button, self.forward_button):
+            b.setFixedWidth(36)
         self.rescan_button.setDefaultAction(self.act_rescan)
         self.admin_button.setDefaultAction(self.act_admin)
         self.locked_button.setDefaultAction(self.act_admin_locked)
-        self.rescan_button.setToolTip("Scan this again (⌘R)")
-        self.admin_button.setToolTip(
+        self.list_button.setDefaultAction(self.act_show_list)
+        # Tooltips go on the actions: a button takes its action's tooltip again whenever the
+        # action changes (checked, or new text), dropping one set on the button.
+        self.act_show_list.setToolTip(
+            "Show or hide the list of the largest files beside the map (⌘L)"
+        )
+        self.act_rescan.setToolTip("Scan this again (⌘R)")
+        self.act_admin.setToolTip(
             "Scan this again as root, to include folders only an administrator can read. "
             "macOS asks for the password."
         )
-        self.locked_button.setToolTip(
+        self.act_admin_locked.setToolTip(
             "Read just the folders this scan couldn't open, as root, and add them to the map. "
             "macOS asks for the password."
         )
@@ -235,6 +267,7 @@ class MainWindow(QMainWindow):
             app.applicationStateChanged.connect(self._on_app_state)
             app.aboutToQuit.connect(self.save_geometry)
         self._restore_geometry()
+        QTimer.singleShot(0, self._size_list)  # once the window has its size
 
     def _build_menus(self) -> None:
         a = self._action
@@ -276,7 +309,12 @@ class MainWindow(QMainWindow):
         self.act_unseen = a("What Wasn't Scanned…", None, self.show_unseen)
         self.act_settings = a("Settings…", QKeySequence.StandardKey.Preferences, self.show_settings)
         self.act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)
-        self._menu("&View", [self.act_logical, self.act_hide_ignored, None, self.act_unseen, None, self.act_settings])  # fmt: skip
+        self.act_show_list = a("Show List", "Ctrl+L", self._toggle_list)
+        self.act_show_list.setCheckable(True)
+        self.act_show_list.setIconText("List")  # the button's label; the menu keeps "Show List"
+        self.act_show_list.setChecked(self.settings.show_list)
+        self.panel.setVisible(self.settings.show_list)
+        self._menu("&View", [self.act_logical, self.act_hide_ignored, None, self.act_show_list, self.act_unseen, None, self.act_settings])  # fmt: skip
 
         self.act_help = a("DiskMap Help", QKeySequence.StandardKey.HelpContents, self.show_help)
         self.act_about = a("About DiskMap", None, self.show_about)
@@ -534,6 +572,7 @@ class MainWindow(QMainWindow):
         self._history = []
         self._history_pos = -1
         self.map.root_label = self.root_name
+        self.panel.root_label = self.root_name
         self.map.set_tree(tree)
         self._apply_view()
         self._search_again()
@@ -565,6 +604,8 @@ class MainWindow(QMainWindow):
     def save_geometry(self) -> None:
         """Remember the window's size and place for next time."""
         self.settings.window_geometry = bytes(self.saveGeometry().toBase64().data()).decode("ascii")
+        if self.panel.isVisible():
+            self.settings.list_width = self.panel.width()
         self.settings.save()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -807,6 +848,7 @@ class MainWindow(QMainWindow):
             else ignore.NOTHING
         )
         self._space = unseen.space(tree) if tree is not None else None
+        self.panel.set_tree(tree, self.map.logical, hidden)
         extras = []
         if self._space is not None:
             sp = self._space
@@ -940,6 +982,79 @@ class MainWindow(QMainWindow):
         self._search_status = text
         self._show_item(None)
 
+    def reveal(self, d: Dir, index: int = -1) -> None:
+        """Select file ``index`` of folder ``d`` on the map (or folder ``d``, for -1).
+
+        If it has no block big enough to see, the map first zooms into the folder holding it.
+        If it's still merged into a block of small items there, it's selected without an outline.
+        """
+        if self.tree is None:
+            return
+        box = self.map.box_for(d, index)
+        if box is None or box.w < 40 or box.h < 24:
+            self.zoom_to((d.parent or d) if index < 0 else d)
+        self.map.select_item(self._item(d, index))
+
+    def _item(self, d: Dir, index: int) -> Item:
+        """Describe file ``index`` of folder ``d`` (or folder ``d``, for -1)."""
+        assert self.tree is not None
+        logical = self.map.logical
+        if index < 0:
+            return folder_item(self.tree, d, logical)
+        return file_item(self.tree, d, index, logical)
+
+    # The list panel
+
+    def _toggle_list(self, checked: bool) -> None:
+        if not checked and self.panel.isVisible():
+            self.settings.list_width = self.panel.width()
+        self.panel.setVisible(checked)
+        self.settings.show_list = checked
+        self.settings.save()
+        if checked:
+            self._size_list()
+
+    def _size_list(self) -> None:
+        """Give the list its last width, or a third of the window up to 520 points."""
+        total = self.split.width()
+        if total <= 0 or not self.panel.isVisible():
+            return
+        width = self.settings.list_width or min(LIST_WIDTH, total // 3)
+        width = max(self.panel.minimumWidth(), min(width, total - 300))
+        self.split.setSizes([total - width, width])
+
+    def _list_follows(self, top: Dir) -> None:
+        """The list always shows the folder the map shows."""
+        self.panel.set_scope(top)
+
+    def _list_chosen(self, d: Dir, index: int) -> None:
+        """Select the row's file on the map, and keep it in the spotlight while it's selected."""
+        if self.tree is None:
+            return
+        self._list_choice = (d, index)
+        self.map.select_item(self._item(d, index))
+        self.map.set_spotlight(self._list_choice)
+
+    def _list_hovered(self, d: Dir | None, index: int) -> None:
+        """Point out the row under the mouse on the map, or the chosen row again once it's gone."""
+        if d is None or self.tree is None:
+            self.map.set_spotlight(self._list_choice)
+            self._show_item(None)
+            return
+        self.map.set_spotlight((d, index))
+        self.info.setText(status_text(self._item(d, index)))
+
+    def _list_opened(self, d: Dir, index: int) -> None:
+        """Double-clicking a row zooms into the file's folder; the list follows."""
+        self.zoom_to(d)
+        self._list_chosen(d, index)
+
+    def _list_context(self, d: Dir, index: int, pos: QPoint) -> None:
+        self._list_chosen(d, index)
+        item = self.map.selected
+        if item is not None:
+            self._on_context(item, pos)
+
     def find_next(self, step: int = 1) -> None:
         """Show the next match (or the previous one, for ``step`` -1), largest first."""
         matches = self.finder.finish_now()
@@ -947,11 +1062,7 @@ class MainWindow(QMainWindow):
             return
         self._hit_pos = (self._hit_pos + step) % len(matches.hits)
         hit = matches.hits[self._hit_pos]
-        box = self.map.find_box(hit)
-        if box is None or not _shows(box, hit):
-            self.zoom_to(hit.folder)
-            box = self.map.find_box(hit)
-        self.map.select(box)
+        self.reveal(hit.dir, hit.index)
         which = f"{self._hit_pos + 1:,} of {matches.count:,}"
         if matches.count > len(matches.hits):
             which += f" (the {len(matches.hits):,} largest can be shown)"
@@ -1019,6 +1130,12 @@ class MainWindow(QMainWindow):
         )
 
     def _on_selection(self, item: Item | None) -> None:
+        choice = self._list_choice
+        if choice is not None and (item is None or (item.dir, item.index) != choice):
+            # Something else was selected, on the map: the list's choice is over.
+            self._list_choice = None
+            self.map.set_spotlight(None)
+            self.panel.clear_choice()
         self._update_actions()
         self._show_item(item)
 
