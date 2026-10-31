@@ -17,6 +17,7 @@ src/diskmap/
     search.py       Search: names matching a query, done a slice at a time; Matches.lit() (no Qt)
     largest.py      largest_files(): the largest files under a folder, with filters (no Qt)
     kinds.py        kinds of file: rules, KindIndex (totals per folder), KindHighlight (no Qt)
+    changes.py      Comparison: what changed since an earlier scan, a slice at a time (no Qt)
   gui/
     __init__.py     run_gui()
     main_window.py  pages (home, progress, map), menus, history; runs jobs on the JobRunner
@@ -302,6 +303,13 @@ The status bar only shows with the map. The Go, Item and View actions only work 
     makes a new int object for every folder.
   - **Lighting up a kind** reuses search's overlay through the `Highlight` protocol
     (`holds`, `lit`, `outlined`). Kinds aren't outlined: thousands of outlines are noise.
+- **Comparing scans** (`layout/changes.py`): folders and files are matched by name through the
+  whole tree, 0.9 s for the whole disk. Skipping folders whose size, count and modified time were
+  unchanged looked tempting, but missed a file moved between two subfolders: the folder holding
+  both changes in none of those. Only files that changed by `FILE_MIN` (1 MB) or more are kept one
+  by one; smaller changes add up in `small`, per folder. The earlier tree stays loaded while
+  comparing (about 530 MB for the whole disk), so the comparison can be redone after Move to
+  Trash or a rescan.
 - **Search highlighting is its own pixmap** over the map: dim everywhere, then cleared over each
   match and over the title strips of folders holding matches. Searching never redraws the map.
 - **`qlmanage -p` crashes on every movie on macOS 27,** with an exception in AVKit

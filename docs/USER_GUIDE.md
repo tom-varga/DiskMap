@@ -16,6 +16,7 @@ Time Machine's local snapshots to free space, again only when you ask (see
 - [Moving around](#moving-around)
 - [Searching](#searching)
 - [The list beside the map](#the-list-beside-the-map)
+- [What changed since an earlier scan](#what-changed-since-an-earlier-scan)
 - [Doing something with an item](#doing-something-with-an-item)
 - [What the sizes mean](#what-the-sizes-mean)
 - [Seeing everything](#seeing-everything)
@@ -160,6 +161,29 @@ the map hides: hundreds of big files scattered over many folders, each too small
 - **The list always shows the folder the map shows:** zoom in, go back or click the path above the
   map, and the list follows.
 - Items on the ignore list are left out, as on the map.
+
+## What changed since an earlier scan
+
+When a new scan replaces an old one, DiskMap keeps the old one (see
+[Where things are kept](#where-things-are-kept)), so you can see what's changed since: what grew,
+what shrank, what's new and what's gone.
+
+- **Start:** choose an earlier scan in **File ▸ Compare With**, or in the **Changes** tab of the
+  list beside the map (⌘L). The first time, there's nothing to compare with until you've rescanned.
+- **The map** is colored by change while you compare: **red** for what grew, **blue** for what
+  shrank, **orange** for what's new, and pale grey for what didn't change. The bigger the change,
+  the stronger the color. Folders that grew or shrank are tinted too, so you can follow a change
+  down from the top. A folder that couldn't be read in one of the scans is grey.
+- **The hover card** adds a **Change** line, such as "+3.2 GB since 24 Oct 2026 14:02 (was 2.1
+  GB)".
+- **The Changes tab** says how much more or less the folder on the map uses, and lists the biggest
+  changes in it: files that changed by 1 MB or more, and folders and files that are new or gone.
+  Things that are gone are only in this list, since they have no block on the map. Pointing at a
+  row, clicking it and double-clicking it work as in the Largest tab.
+- **Stop:** choose **File ▸ Stop Comparing**, or **Don't compare** in the Changes tab.
+
+Comparing a scan made as an administrator with one that wasn't can look odd: folders only an
+administrator can read show up as new. Compare scans made the same way.
 
 ## Doing something with an item
 

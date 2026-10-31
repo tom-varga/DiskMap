@@ -2,8 +2,9 @@
 
 - **Largest:** the largest files in a folder, with size and age filters.
 - **Kinds:** how much of each kind of file a folder holds; choosing one lights it up on the map.
+- **Changes:** what changed since an earlier scan of the same disk or folder.
 
-Later milestones add tabs for changes since an earlier scan, and duplicates.
+A later milestone adds a tab for duplicates.
 
 The panel lists one folder (its scope): always the one the map shows. Pointing at a row points the
 file out on the map; double-clicking a row zooms the map into the file's folder.
@@ -11,6 +12,7 @@ file out on the map; double-clicking a row zooms the map into the file's folder.
 
 from __future__ import annotations
 
+import html
 import time
 from functools import cache
 
@@ -28,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..layout import kinds
+from ..layout import changes, kinds
 from ..layout.ignore import NOTHING, Ignore
 from ..layout.kinds import KindIndex, Totals
 from ..layout.largest import FileRef, largest_files
@@ -210,6 +212,135 @@ class KindsTab(QWidget):
         return rows[0].data(0, Qt.ItemDataRole.UserRole) if rows else None
 
 
+def _signed(change: int) -> str:
+    return ("+" if change > 0 else "−" if change < 0 else "") + fmt_size(abs(change))
+
+
+class _ChangeRow(QTreeWidgetItem):
+    """A change in the list, sorting by size of change, and by the sizes, as numbers."""
+
+    def __init__(self, entry: changes.Entry, folder: str) -> None:
+        name = entry.path.rsplit("/", 1)[-1] or entry.path
+        now = "—" if entry.how == changes.REMOVED else fmt_size(entry.now)
+        then = "—" if entry.how == changes.NEW else fmt_size(entry.then)
+        label = {changes.NEW: "new", changes.REMOVED: "gone"}.get(entry.how, "")
+        change = _signed(entry.change) + (f" ({label})" if label else "")
+        super().__init__(
+            [change, name + ("/" if entry.is_folder else ""), now, then, folder or "—"]
+        )
+        self.entry = entry
+        color = colours.CHANGE_BASES.get("grew" if entry.change > 0 else "shrank")
+        if color is not None:
+            self.setForeground(0, color)
+        for column in (0, 2, 3):
+            self.setTextAlignment(
+                column, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+        self.setToolTip(1, entry.path)
+
+    def __lt__(self, other: QTreeWidgetItem) -> bool:
+        if not isinstance(other, _ChangeRow):
+            return super().__lt__(other)
+        column = self.treeWidget().sortColumn() if self.treeWidget() else 0
+        key = {
+            0: lambda r: abs(r.entry.change),
+            2: lambda r: r.entry.now,
+            3: lambda r: r.entry.then,
+        }.get(column)
+        if key is not None:
+            return key(self) < key(other)
+        return self.text(column).lower() < other.text(column).lower()
+
+
+class ChangesTab(QWidget):
+    """What changed in the panel's folder since an earlier scan."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.earlier = QComboBox()
+        self.earlier.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.changes = QTreeWidget()
+        self.changes.setHeaderLabels(["Change", "Name", "Now", "Then", "Folder"])
+        self.changes.setRootIsDecorated(False)
+        self.changes.setUniformRowHeights(True)
+        self.changes.setAlternatingRowColors(True)
+        self.changes.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.changes.setSortingEnabled(True)
+        self.changes.sortByColumn(0, Qt.SortOrder.DescendingOrder)
+        self.changes.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header = self.changes.header()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in ((0, 110), (1, 170), (2, 70), (3, 70)):
+            header.resizeSection(column, width)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        compare = QHBoxLayout()
+        compare.addWidget(QLabel("Compare with:"))
+        compare.addWidget(self.earlier, 1)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 6, 6, 6)
+        box.addLayout(compare)
+        box.addWidget(self.summary)
+        box.addWidget(self.changes, 1)
+
+    def fill(
+        self, comparison: changes.Comparison | None, scope: Dir, where: str, since: str
+    ) -> None:
+        """Show what changed in ``scope`` (named ``where``) since the scan of ``since``."""
+        self.changes.setSortingEnabled(False)
+        self.changes.clear()
+        if comparison is None:
+            self.summary.setText(
+                "Choose an earlier scan above to see what's changed since."
+                if self.earlier.count() > 1
+                else "No earlier scans of this yet. DiskMap keeps the one a rescan replaces, "
+                "so after your next rescan you can compare with this one."
+            )
+            self.changes.setSortingEnabled(True)
+            return
+        if not comparison.done:
+            self.summary.setText(f"Comparing with the scan of {since}…")
+            self.changes.setSortingEnabled(True)
+            return
+        change = comparison.change_in(scope)
+        if change is None:
+            self.summary.setText(f"{where} couldn't be read in one of the scans.")
+        elif change == 0:
+            self.summary.setText(f"Since {since}: no change in {where}.")
+        else:
+            more = "more" if change > 0 else "less"
+            self.summary.setText(
+                f"Since {since}: <b>{fmt_size(abs(change))} {more}</b> used in {html.escape(where)}."
+            )
+        base = len(scope.parts())
+        rows = []
+        for e in comparison.entries:
+            if _within(e.dir, scope):
+                rows.append(_ChangeRow(e, "/".join(e.dir.parts()[base:])))
+        self.changes.addTopLevelItems(rows)
+        self.changes.setSortingEnabled(True)
+
+    def chosen(self) -> changes.Entry | None:
+        """Return the change in the selected row, if any."""
+        row = self.changes.currentItem()
+        return row.entry if isinstance(row, _ChangeRow) and row.isSelected() else None
+
+
+def _within(d: Dir, scope: Dir) -> bool:
+    node: Dir | None = d
+    while node is not None:
+        if node is scope:
+            return True
+        node = node.parent
+    return False
+
+
+def _spot(entry: changes.Entry) -> tuple[Dir, int]:
+    """Return what to point out on the map for a change (its folder, if it's gone)."""
+    return entry.dir, entry.index
+
+
 @cache
 def _swatch(kind: int) -> QIcon:
     pm = QPixmap(28, 28)
@@ -238,6 +369,8 @@ class ListPanel(QWidget):
     kindChosen = Signal(int)
     #: The Kinds tab was shown and needs the kinds worked out.
     kindsWanted = Signal()
+    #: An earlier scan was chosen to compare with (its path), or none was (None).
+    compareRequested = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -253,10 +386,33 @@ class ListPanel(QWidget):
         self.kind_index: KindIndex | None = None
         self.largest = LargestTab()
         self.kinds = KindsTab()
+        self.changes = ChangesTab()
+        #: The comparison with an earlier scan, and that scan's date, while comparing.
+        self.comparison: changes.Comparison | None = None
+        self.since = ""
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.addTab(self.largest, "Largest")
         self.tabs.addTab(self.kinds, "Kinds")
+        self.tabs.addTab(self.changes, "Changes")
+        self.changes.earlier.activated.connect(
+            lambda i: self.compareRequested.emit(self.changes.earlier.itemData(i))
+        )
+        rows = self.changes.changes
+        rows.itemSelectionChanged.connect(self._change_chosen)
+        rows.setMouseTracking(True)
+        rows.itemEntered.connect(
+            lambda row, _c: (
+                self.fileHovered.emit(*_spot(row.entry)) if isinstance(row, _ChangeRow) else None
+            )
+        )
+        rows.itemDoubleClicked.connect(
+            lambda row, _c: (
+                self.fileOpened.emit(*_spot(row.entry)) if isinstance(row, _ChangeRow) else None
+            )
+        )
+        rows.customContextMenuRequested.connect(self._change_context)
+        rows.viewport().installEventFilter(self)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.kinds.kinds.itemSelectionChanged.connect(
             lambda: self.kindChosen.emit(self._chosen_kind())
@@ -343,8 +499,11 @@ class ListPanel(QWidget):
             self.kinds.kinds.clear()
             self.kinds.summary.setText("")
             return
+        where = scope.path() if scope.parent else self.root_label or scope.name
         if self.tabs.currentWidget() is self.largest:
             self.largest.fill(self.tree, scope, self.logical, self.ignore, self.root_label)
+        elif self.tabs.currentWidget() is self.changes:
+            self.changes.fill(self.comparison, scope, where, self.since)
         else:
             index = self.kind_index
             usable = index is not None and index.done and index.has(scope)
@@ -352,15 +511,44 @@ class ListPanel(QWidget):
             self.kinds.fill(index.totals(scope) if usable and index else None, where)
 
     def clear_choice(self) -> None:
-        """Deselect the row, after something else was selected on the map."""
-        files = self.largest.files
-        files.blockSignals(True)
-        files.clearSelection()
-        files.blockSignals(False)
+        """Deselect the rows, after something else was selected on the map."""
+        for rows in (self.largest.files, self.changes.changes):
+            rows.blockSignals(True)
+            rows.clearSelection()
+            rows.blockSignals(False)
+
+    def set_earlier(self, scans: list[tuple[str, str]], chosen: str | None) -> None:
+        """List the earlier scans to compare with, as (label, path), choosing ``chosen``."""
+        combo = self.changes.earlier
+        combo.clear()
+        combo.addItem("Don't compare" if scans else "No earlier scans yet", None)
+        for label, path in scans:
+            combo.addItem(label, path)
+            if path == chosen:
+                combo.setCurrentIndex(combo.count() - 1)
+        combo.setEnabled(bool(scans))
+
+    def set_comparison(self, comparison: changes.Comparison | None, since: str) -> None:
+        """Show what changed since the scan of ``since`` (None: not comparing)."""
+        self.comparison, self.since = comparison, since
+        self.refresh()
+
+    def _change_chosen(self) -> None:
+        entry = self.changes.chosen()
+        if entry is not None:
+            self.fileChosen.emit(*_spot(entry))
+
+    def _change_context(self, pos: QPoint) -> None:
+        rows = self.changes.changes
+        row = rows.itemAt(pos)
+        if isinstance(row, _ChangeRow) and row.entry.how != changes.REMOVED:
+            rows.setCurrentItem(row)
+            self.contextRequested.emit(*_spot(row.entry), rows.viewport().mapToGlobal(pos))
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Report the mouse leaving the rows."""
-        if event.type() == QEvent.Type.Leave and watched is self.largest.files.viewport():
+        viewports = (self.largest.files.viewport(), self.changes.changes.viewport())
+        if event.type() == QEvent.Type.Leave and watched in viewports:
             self.fileHovered.emit(None, -1)
         return super().eventFilter(watched, event)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from functools import cache
 
 from PySide6.QtGui import QColor
@@ -107,3 +108,34 @@ def kind_shade(kind: int) -> QColor:
 def kind_edge(kind: int) -> QColor:
     """Return a file tile's outline when coloring by kind."""
     return KIND_BASES[kind].darker(150)
+
+
+# Coloring by change since an earlier scan (see diskmap.layout.changes): red for what grew, blue
+# for what shrank, orange for what's new, stronger the bigger the change; pale grey if unchanged.
+CHANGE_BASES = {
+    "grew": QColor("#c0392b"),
+    "shrank": QColor("#2166ac"),
+    "new": QColor("#e67e22"),
+}
+UNCHANGED = QColor("#ececef")
+UNCHANGED_EDGE = QColor("#b9b9be")
+NOT_COMPARABLE = QColor("#cfcfd4")
+
+
+def change_strength(change: int) -> float:
+    """Return 0 to 1 for how big a change is: 0 at 1 MB or less, 1 at 10 GB or more."""
+    if change == 0:
+        return 0.0
+    return min(1.0, max(0.0, (math.log10(abs(change)) - 6) / 4))
+
+
+@cache
+def change_fill(how: str, steps: int) -> QColor:
+    """Return the fill for a change of kind ``how`` at strength ``steps`` (0 to 10)."""
+    return _towards_white(CHANGE_BASES[how], 0.75 - 0.6 * steps / 10)
+
+
+@cache
+def change_edge(how: str) -> QColor:
+    """Return the outline for blocks that changed in way ``how``."""
+    return CHANGE_BASES[how].darker(140)

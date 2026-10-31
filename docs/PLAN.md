@@ -481,7 +481,9 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
       files, using search's highlighting.
     - Totals per kind are worked out once per scan in the background, about 1 s.
     - The palette must stay distinct for color-blind viewers, and work in both light and dark.
-13. **What changed since an earlier scan** (feature 1):
+13. **What changed since an earlier scan** (feature 1). **Built 2026-10-31.** Folders that grew
+    or shrank are tinted too; "not comparable" folders are grey; every folder is compared (see
+    the Developer Guide for why not to skip unchanged-looking ones).
     - File ▸ Compare With ▸ lists the earlier scans of this root with their dates. The earlier
       scan loads in the background, taking about 1 s and 530 MB more memory.
     - **Matching** is by path. Each folder gets its change in size. Files of 1 MB or more get one

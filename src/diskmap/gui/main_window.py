@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import logging
 import time
@@ -36,8 +37,9 @@ from PySide6.QtWidgets import (
 
 from .. import __version__ as APP_VERSION
 from .. import finder
-from ..layout import ignore, kinds
+from ..layout import changes, ignore, kinds
 from ..layout import treemap as tm
+from ..layout.changes import Comparison
 from ..layout.kinds import KindHighlight, KindIndex
 from ..layout.search import Matches
 from ..scan import access, store, unseen, volumes, walker
@@ -99,6 +101,10 @@ def _thin_job(ctx: JobContext, mount_point: str) -> unseen.Thinned:
     return unseen.thin_snapshots(mount_point)
 
 
+def _earlier_job(ctx: JobContext, path: Path) -> Tree:
+    return store.load(path)
+
+
 def _load_job(ctx: JobContext, path: Path) -> Tree | None:
     try:
         return store.load(path)
@@ -115,6 +121,10 @@ def _folder_job(ctx: JobContext, real: str, display: str) -> Tree:
 
 def _save_job(ctx: JobContext, tree: Tree) -> None:
     store.save(tree)
+
+
+def _when(t: float) -> str:
+    return time.strftime("%-d %b %Y %H:%M", time.localtime(t))
 
 
 def _tree_key(tree: Tree | None) -> tuple[int, int, int] | None:
@@ -241,6 +251,16 @@ class MainWindow(QMainWindow):
         self.panel.contextRequested.connect(self._list_context)
         self.panel.kindChosen.connect(self._kind_chosen)
         self.panel.kindsWanted.connect(self._update_kinds)
+        self.panel.compareRequested.connect(self.compare_with)
+        #: Comparing with an earlier scan: the comparison, that scan (kept while comparing, to
+        #: compare again after a change), its path and date, and the work in slices.
+        self.comparison: Comparison | None = None
+        self._then: Tree | None = None
+        self._compare_path: str | None = None
+        self._since = ""
+        self._compare_key: tuple[int, int, int] | None = None
+        self._compare_work = Sliced(self)
+        self._compare_status = ""
         #: Each folder's totals by kind of file, worked out a slice at a time when needed.
         self.kinds: KindIndex | None = None
         self._kinds_work = Sliced(self)
@@ -325,7 +345,11 @@ class MainWindow(QMainWindow):
         self.act_admin = a("Rescan as Administrator…", None, self.admin_scan)
         self.act_admin_locked = a(LOCKED_TEXT, None, self.admin_scan_locked)
         self.act_stop = a("Stop Scan", "Ctrl+.", self.stop_scan)
-        self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin_locked, self.act_admin, self.act_stop])  # fmt: skip
+        file_menu = self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin_locked, self.act_admin, self.act_stop, None])  # fmt: skip
+        self.compare_menu = file_menu.addMenu("Compare With")
+        self.compare_menu.aboutToShow.connect(self._fill_compare_menu)
+        self.act_stop_comparing = a("Stop Comparing", None, self.stop_comparing)
+        file_menu.addAction(self.act_stop_comparing)
 
         self.act_home = a("Home", "Ctrl+Shift+H", self.go_home)
         self.act_back = a("Back", "Ctrl+[", self.go_back)
@@ -604,6 +628,11 @@ class MainWindow(QMainWindow):
             return
         if job_id == "save":
             return
+        if job_id == "compare-load":
+            assert isinstance(payload, Tree)
+            self._then = payload
+            self._compare_again()
+            return
         if job_id == "thin":
             assert isinstance(payload, unseen.Thinned)
             self._snapshots_thinned(payload)
@@ -644,6 +673,8 @@ class MainWindow(QMainWindow):
 
     def show_tree(self, tree: Tree) -> None:
         """Show a scan's result."""
+        if self._then is not None and self._then.real_root != tree.real_root:
+            self.stop_comparing()  # another disk or folder: the earlier scan isn't of it
         self.tree = tree
         self._history = []
         self._history_pos = -1
@@ -964,6 +995,9 @@ class MainWindow(QMainWindow):
         self._space = unseen.space(tree) if tree is not None else None
         self.panel.set_tree(tree, self.map.logical, hidden)
         self._update_kinds()
+        self._update_earlier()
+        if self._then is not None and self._compare_key != _tree_key(tree):
+            self._compare_again()  # the scan changed (a file trashed, a folder rescanned)
         extras = []
         if self._space is not None:
             sp = self._space
@@ -1015,14 +1049,122 @@ class MainWindow(QMainWindow):
         dialog.open()
 
     def _describe(self, item: Item) -> Card:
-        """Make the hover card for ``item``, explaining the Not Scanned block when it's that."""
+        """Make the hover card for ``item``, with its change when comparing, or why for Not Scanned."""
         if item.kind != tm.UNSEEN or self.tree is None:
-            return describe(item)
+            card = describe(item)
+            change = self._change_text(item)
+            return (
+                card
+                if change is None
+                else dataclasses.replace(
+                    card, rows=[*card.rows[:1], ("Change", change), *card.rows[1:]]
+                )
+            )
         # Kept for half a minute: the snapshot count and purgeable space change slowly.
         if self._unseen is None or time.monotonic() - self._unseen[0] > 30:
             self._unseen = (time.monotonic(), unseen.explain(self.tree, self._denied))
         report = self._unseen[1]
         return describe(item) if report is None else describe_unseen(item, report, self.root_name)
+
+    # Comparing with an earlier scan
+
+    def _earlier_scans(self) -> list[store.Saved]:
+        return store.list_history(self.tree.real_root) if self.tree is not None else []
+
+    def _update_earlier(self) -> None:
+        scans = [
+            (f"{_when(s.scanned_at)}  ·  {fmt_size(s.size)}", str(s.path))
+            for s in self._earlier_scans()
+        ]
+        self.panel.set_earlier(scans, self._compare_path)
+        self.act_stop_comparing.setEnabled(self._then is not None or self._compare_path is not None)
+
+    def _fill_compare_menu(self) -> None:
+        self.compare_menu.clear()
+        scans = self._earlier_scans()
+        for s in scans:
+            act = self.compare_menu.addAction(f"{_when(s.scanned_at)}  ({fmt_size(s.size)})")
+            act.setCheckable(True)
+            act.setChecked(str(s.path) == self._compare_path)
+            act.triggered.connect(lambda _=False, p=str(s.path): self.compare_with(p))
+        if not scans:
+            none = self.compare_menu.addAction("No earlier scans yet")
+            none.setEnabled(False)
+
+    def compare_with(self, path: str | None) -> None:
+        """Compare the scan shown with the earlier one saved at ``path`` (None: stop)."""
+        if path is None:
+            self.stop_comparing()
+            return
+        if self.tree is None or self.runner.is_running() or path == self._compare_path:
+            return
+        try:
+            self._since = _when(store.read_header(Path(path)).scanned_at)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Compare", f"That earlier scan can't be read:\n\n{e}")
+            return
+        self._compare_path = path
+        self._compare_work.cancel()
+        self.info.setText(f"Loading the scan of {self._since}…")
+        self.panel.changes.summary.setText(f"Loading the scan of {self._since}…")
+        self.runner.start("compare-load", f"load {path}", _earlier_job, Path(path))
+        self._update_earlier()
+        self._update_actions()
+
+    def _compare_again(self) -> None:
+        """Work out the comparison for the tree as it is now, a slice at a time."""
+        tree, then = self.tree, self._then
+        if tree is None or then is None:
+            return
+        comparison = Comparison(tree, then, self.map.logical)
+        key = _tree_key(tree)
+
+        def done() -> None:
+            self.comparison, self._compare_key = comparison, key
+            self.map.set_changes(comparison)
+            self.panel.set_comparison(comparison, self._since)
+            change = comparison.change_in(tree.root)
+            if change is None:
+                text = f"Compared with the scan of {self._since}"
+            elif change == 0:
+                text = f"No change since {self._since}"
+            else:
+                more = "more" if change > 0 else "less"
+                text = f"Since {self._since}: {fmt_size(abs(change))} {more} used"
+            self._compare_status = (
+                f"{text}  ·  red grew, blue shrank, orange is new  ·  File ▸ Stop Comparing"
+            )
+            self._show_item(None)
+
+        self._compare_work.start(lambda: comparison.step(2000), done)
+
+    def stop_comparing(self) -> None:
+        """Go back to the map's usual colors."""
+        self._compare_work.cancel()
+        self.comparison = self._then = None
+        self._compare_path = self._compare_key = None
+        self._compare_status = ""
+        self.map.set_changes(None)
+        self.panel.set_comparison(None, "")
+        self._update_earlier()
+        self._show_item(None)
+
+    def _change_text(self, item: Item) -> str | None:
+        """Describe how ``item`` changed, for its hover card, or None if not comparing."""
+        c = self.comparison
+        if c is None or not item.is_single:
+            return None
+        status = (
+            c.folder_status(item.dir) if item.is_folder else c.file_status(item.dir, item.index)
+        )
+        if status is None:
+            return "can't tell: unreadable in one of the scans"
+        how, change = status
+        if not how:
+            return f"none since {self._since}"
+        if how == changes.NEW:
+            return f"new since {self._since}"
+        return f"{'+' if change > 0 else '−'}{fmt_size(abs(change))} since {self._since} (was {fmt_size(item.size - change)})"
 
     def thin_snapshots(self) -> None:
         """Remove the scanned volume's local Time Machine snapshots, after asking."""
@@ -1343,7 +1485,9 @@ class MainWindow(QMainWindow):
         if self.runner.is_running() and self._scanner is not None:
             return  # the scan's progress owns the status bar
         self.info.setText(
-            status_text(item) if item is not None else self._search_status or self._summary
+            status_text(item)
+            if item is not None
+            else self._search_status or self._compare_status or self._summary
         )
 
     def _on_selection(self, item: Item | None) -> None:

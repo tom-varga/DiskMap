@@ -26,7 +26,9 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
+from ..layout import changes
 from ..layout import treemap as tm
+from ..layout.changes import Comparison
 from ..layout.ignore import NOTHING, Ignore
 from ..layout.kinds import KindIndex
 from ..layout.search import Highlight
@@ -90,6 +92,8 @@ class MapView(QWidget):
         self._overlay: QPixmap | None = None
         #: Color by kind of file with this index, or by top-level folder when None.
         self.kinds: KindIndex | None = None
+        #: Color by change since an earlier scan instead, while comparing.
+        self.changes: Comparison | None = None
         #: A file (folder, index) or folder (folder, -1) to point out, such as a row of the list.
         self.spotlight: tuple[Dir, int] | None = None
         self._message = ""
@@ -210,6 +214,13 @@ class MapView(QWidget):
         """Color by kind of file using ``kinds`` (None: by top-level folder), and draw again."""
         if kinds is not self.kinds:
             self.kinds = kinds
+            self._pixmap = None
+            self.update()
+
+    def set_changes(self, comparison: Comparison | None) -> None:
+        """Color by change since an earlier scan (None: stop), and draw again."""
+        if comparison is not self.changes:
+            self.changes = comparison
             self._pixmap = None
             self.update()
 
@@ -506,7 +517,7 @@ class MapView(QWidget):
         if box is not None:
             p = QPainter(pm)
             p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-            _Painter(p, self._font, self._small_font, self.kinds).paint(box)
+            _Painter(p, self._font, self._small_font, self.kinds, self.changes).paint(box)
             p.end()
         return pm
 
@@ -515,10 +526,17 @@ class _Painter:
     """Draws the blocks: colored by top-level folder, or by kind of file when given ``kinds``."""
 
     def __init__(
-        self, p: QPainter, font: QFont, small_font: QFont, kinds: KindIndex | None = None
+        self,
+        p: QPainter,
+        font: QFont,
+        small_font: QFont,
+        kinds: KindIndex | None = None,
+        changes: Comparison | None = None,
     ) -> None:
         self.p = p
         self.kinds = kinds
+        #: When comparing with an earlier scan, blocks are colored by how they changed instead.
+        self.changes = changes
         self.font = font
         self.small_font = small_font
         self.fm = QFontMetricsF(font)
@@ -543,10 +561,31 @@ class _Painter:
         """Return the kind ``d`` holds most of, when coloring by kind."""
         return self.kinds.totals(d).most() if self.kinds is not None else None
 
+    def _change_colors(self, status: tuple[str, int] | None) -> tuple[QColor, QColor]:
+        """Return (fill, edge) for a block that changed as ``status`` says."""
+        if status is None:
+            return colours.NOT_COMPARABLE, colours.UNCHANGED_EDGE
+        how, change = status
+        if not how:
+            return colours.UNCHANGED, colours.UNCHANGED_EDGE
+        steps = round(colours.change_strength(change) * 10)
+        return colours.change_fill(how, steps), colours.change_edge(how)
+
     def folder(self, b: tm.Box) -> None:
         p = self.p
         r = QRectF(b.x, b.y, b.w, b.h)
-        if self.kinds is None:
+        if self.changes is not None:
+            # A folder showing what's in it is grey, faintly tinted if it grew or shrank, so the
+            # change can be followed down from the top. One too small to, shows its own change.
+            status = self.changes.folder_status(b.dir)
+            if not b.children:
+                fill, edge = self._change_colors(status)
+            elif status is not None and status[0]:
+                steps = round(colours.change_strength(status[1]) * 3)
+                fill, edge = colours.change_fill(status[0], steps), colours.folder_edge(-1)
+            else:
+                fill, edge = colours.folder_fill(-1, b.depth), colours.folder_edge(-1)
+        elif self.kinds is None:
             fill, edge = colours.folder_fill(b.group, b.depth), colours.folder_edge(b.group)
         else:
             # Folders are grey, so the files' kinds stand out. One too small to show what's in
@@ -577,7 +616,10 @@ class _Painter:
                 r.bottomLeft(),
             ]
         )
-        if self.kinds is None:
+        if self.changes is not None:
+            top, edge = self._change_colors(self.changes.file_status(b.dir, b.index))
+            bottom = top.darker(108)
+        elif self.kinds is None:
             top, bottom = colours.file_fill(b.group), colours.file_shade(b.group)
             edge = colours.file_edge(b.group)
         else:
@@ -608,7 +650,19 @@ class _Painter:
         p = self.p
         r = QRectF(b.x, b.y, b.w, b.h)
         k = self._most(b.dir)
-        if k is None:
+        if self.changes is not None:
+            # Its folder's change in small files, the best guess at what these items did.
+            status = self.changes.folder_status(b.dir)
+            small = self.changes.small.get(b.dir, 0)
+            if status is not None and status[0] == changes.NEW:
+                fill, hatch = self._change_colors(status)
+            elif status is not None and small:
+                fill, hatch = self._change_colors(
+                    (changes.GREW if small > 0 else changes.SHRANK, small)
+                )
+            else:
+                fill, hatch = self._change_colors(None if status is None else ("", 0))
+        elif k is None:
             fill, hatch = colours.file_shade(b.group), colours.file_edge(b.group)
         else:
             fill, hatch = colours.kind_shade(k), colours.kind_edge(k)
