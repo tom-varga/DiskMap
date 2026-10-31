@@ -175,7 +175,7 @@ def scan(
         tree = _run_scan(real, display, threads, reader)
     _summary(tree, logical)
     if not no_save:
-        saved = store.save(tree)
+        saved = store.save(tree, keep_earlier=_keep_earlier())
         click.echo(f"Saved to {saved}")
     click.echo()
     _print_tree(tree.root, depth, limit, logical)
@@ -198,8 +198,14 @@ def _load_or_scan(path: str, rescan: bool, threads: int) -> Tree:
             click.echo(f"Using the scan from {when} (--rescan for a fresh one).", err=True)
             return tree
     tree = _run_scan(real, display, threads, "bulk")
-    store.save(tree)
+    store.save(tree, keep_earlier=_keep_earlier())
     return tree
+
+
+def _keep_earlier() -> bool:
+    from .settings import Settings
+
+    return Settings.load().keep_earlier_scans
 
 
 @main.command()
@@ -225,6 +231,28 @@ def top(path: str, count: int, folders: bool, rescan: bool, threads: int) -> Non
         )
     for size, p in ranked:
         click.echo(f"{fmt_size(size):>10}  {p}")
+
+
+@main.command()
+@PATH
+def history(path: str) -> None:
+    """List the saved scan of PATH (default: the startup disk) and the earlier ones kept."""
+    real, display = volumes.scan_target(path)
+    try:
+        latest = [store.read_header(store.path_for(real))]
+    except (OSError, ValueError):
+        latest = []
+    scans = latest + store.list_history(real)
+    if not scans:
+        click.echo(f"No saved scans of {display}.")
+        return
+    for s in scans:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(s.scanned_at))
+        line = f"{when}  {fmt_size(s.size):>10}  {fmt_count(s.count, 'file'):>16}"
+        if s is not scans[0]:
+            grown = scans[0].size - s.size
+            line += f"  (now {fmt_size(abs(grown))} {'more' if grown >= 0 else 'less'})"
+        click.echo(line)
 
 
 @main.command(name="volumes")

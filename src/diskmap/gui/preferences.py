@@ -1,4 +1,4 @@
-"""The Settings window: the ignore list."""
+"""The Settings window: the ignore list, and whether earlier scans are kept."""
 
 from __future__ import annotations
 
@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..scan import store
 from ..settings import Settings
+from ..units import fmt_size
 
 
 class PreferencesDialog(QDialog):
@@ -55,6 +57,17 @@ class PreferencesDialog(QDialog):
         row.addWidget(self.remove_button)
         self.hide_ignored = QCheckBox("Leave ignored items out of the map")
         self.hide_ignored.setChecked(settings.hide_ignored)
+        kept = store.history_size()
+        self.keep_earlier = QCheckBox(
+            "Keep earlier scans, to compare with later"
+            + (f" (they use {fmt_size(kept)} now)" if kept else "")
+        )
+        self.keep_earlier.setToolTip(
+            f"Keeps the {store.KEEP_RECENT} most recent earlier scans of each disk or folder, and "
+            f"the first of each month for {store.KEEP_MONTHS} months. Turning this off deletes "
+            "the ones kept so far."
+        )
+        self.keep_earlier.setChecked(settings.keep_earlier_scans)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -65,6 +78,7 @@ class PreferencesDialog(QDialog):
         box.addWidget(self.entries, 1)
         box.addLayout(row)
         box.addWidget(self.hide_ignored)
+        box.addWidget(self.keep_earlier)
         box.addWidget(buttons)
         self._update()
 
@@ -89,7 +103,10 @@ class PreferencesDialog(QDialog):
     def result_settings(self) -> Settings:
         """Return the settings as edited."""
         return replace(
-            self._settings, ignore=self.ignore_list(), hide_ignored=self.hide_ignored.isChecked()
+            self._settings,
+            ignore=self.ignore_list(),
+            hide_ignored=self.hide_ignored.isChecked(),
+            keep_earlier_scans=self.keep_earlier.isChecked(),
         )
 
     def _update(self) -> None:

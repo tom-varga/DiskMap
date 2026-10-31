@@ -35,6 +35,7 @@ diskmap scan / --admin            # scan as root (asks for your password)
 diskmap top -n 30                 # largest files, from the saved scan
 diskmap top --folders             # folders holding the most in their own files
 diskmap volumes                   # mounted volumes, used and free
+diskmap history ~/Library         # earlier scans kept of a folder, with how it changed
 diskmap access                    # does this process have Full Disk Access?
 ```
 

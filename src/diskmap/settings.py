@@ -27,6 +27,8 @@ class Settings:
     hide_ignored: bool = True
     #: The main window's size and place when it last closed: Qt's saveGeometry(), in base64.
     window_geometry: str = ""
+    #: Keep earlier scans of each root when a new one replaces it, for comparing later.
+    keep_earlier_scans: bool = True
 
     @classmethod
     def load(cls) -> Settings:
@@ -50,6 +52,9 @@ class Settings:
             geometry = data.get("window_geometry")
             if isinstance(geometry, str):
                 s.window_geometry = geometry
+            keep = data.get("keep_earlier_scans")
+            if isinstance(keep, bool):
+                s.keep_earlier_scans = keep
         return s
 
     def save(self) -> None:

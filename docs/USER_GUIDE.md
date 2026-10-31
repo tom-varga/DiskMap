@@ -35,7 +35,8 @@ come back to it.
 - **Recent Scans** lists the scans DiskMap has kept, newest first.
   - **Open** shows the saved scan.
   - **Rescan** scans it again.
-  - **Remove** forgets the saved scan. Nothing on the disk is touched.
+  - **Remove** forgets the saved scan, and the earlier scans kept with it (it asks first if there
+    are any). Nothing on the disk is touched.
 - **New Scan…** (⌘N) lets you pick any folder to scan.
 - **The banner at the top** says whether DiskMap can see everything (see
   [Seeing everything](#seeing-everything)).
@@ -235,6 +236,7 @@ diskmap scan / --admin            # scan as an administrator (asks for the passw
 diskmap top -n 30                 # the 30 largest files, from the saved scan
 diskmap top --folders             # folders holding the most in their own files
 diskmap volumes                   # connected disks, used and free
+diskmap history                   # the saved scan of the startup disk, and the earlier ones kept
 diskmap access                    # does Terminal have Full Disk Access?
 diskmap gui                       # open the app
 ```
@@ -246,8 +248,12 @@ Full Disk Access is the Terminal app's, not DiskMap's.
 
 Everything DiskMap keeps is in `~/Library/Application Support/DiskMap/`:
 
-- `scans/` holds one saved scan per disk or folder. A whole Macintosh HD is about 25 MB.
-- `settings.json` holds the ignore list, and where the window was when you last closed it.
+- `scans/` holds one saved scan per disk or folder. A whole Macintosh HD is about 25–30 MB.
+- `scans/history/` holds earlier scans, for comparing with later ones. When a new scan replaces an
+  old one, the old one is kept here: the 5 most recent, plus the first of each month for 6 months.
+  For the startup disk that's about 350 MB at most. To stop keeping them, and delete the ones kept,
+  turn off **Keep earlier scans** in **Settings…** (⌘,). `diskmap history` lists them.
+- `settings.json` holds your settings, and where the window was when you last closed it.
   DiskMap reopens it there.
 - `diskmap.log` is a log for troubleshooting.
 

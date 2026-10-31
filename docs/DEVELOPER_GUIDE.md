@@ -102,6 +102,13 @@ A full scan of this Mac is 2.57M files in 340k folders.
 - **Size and speed** for the full scan: 24 MB on disk, 0.5 s to save, 0.7 s to load.
 - **Why `marshal` and not `pickle`:** `marshal` never runs code while loading.
 - **Why chunks:** encoding the whole tree at once doubled peak memory.
+- **Earlier scans** (milestone 9): `store.save` moves the file it replaces to
+  `scans/history/<root digest>/<YYYYmmdd-HHMMSS>.dmscan`, then `thin_history` keeps the
+  `KEEP_RECENT` newest and the first of each of the last `KEEP_MONTHS` months.
+  - **Only a newer scan is moved.** A save with the same `scanned_at` is the same scan changed
+    (Move to Trash, Rescan This Folder, filling in locked folders), and just overwrites.
+  - **Saving to an explicit path never touches history,** so the admin worker's results don't.
+  - Files a newer version can't read are deleted when the history is thinned.
 
 ## The map
 

@@ -228,7 +228,7 @@ A full scan here is about 2.9M entries. One Python object per file would use sev
 
 ### Saved scans
 - Saved in `~/Library/Application Support/DiskMap/scans/` as zstd-compressed binary files, one per
-  scan root.
+  scan root. Earlier scans are kept in `scans/history/` (milestone 9).
 - Recents shows the scan date, so you can see how old a saved scan is.
 
 ## Seeing everything
@@ -419,21 +419,112 @@ docs/                 PLAN.md, USER_GUIDE.md, DEVELOPER_GUIDE.md
    - User Guide and Developer Guide
    - the acceptance test
 
-**Phase 2**
+**Phase 2** (chosen 2026-10-31: features 1, 2, 3, 6 and 7 of the list discussed then)
 
-- **Colour by file type** (video, photos, apps, caches, developer files) as an alternative colour
-  scheme.
-- **Largest items list** beside the map, with a search box.
-- **What changed:** compare a scan with an earlier saved one and highlight what grew.
+The order matters. Comparing scans needs earlier scans, and DiskMap overwrites each saved scan
+today, so keeping them comes first: by the time the comparison exists, there's something to compare.
+The list panel built for the largest files is reused for changes and duplicates.
+
+Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
+- loading a saved scan: 0.9 s, about 530 MB of memory
+- the 1,000 largest files: 0.19 s
+- matching every file name against a pattern: 0.43 s
+- files of 1 MB or more that share their exact size with another: 15,385, found in 0.08 s
+
+9. **Keep earlier scans** (prerequisite for 13). **Built 2026-10-31.**
+   - When a new scan of the same root is saved, the old file moves to
+     `scans/history/<root digest>/<scanned_at>.dmscan` instead of being overwritten. Changes made
+     to the same scan (Move to Trash, Rescan This Folder, filling in locked folders) still
+     overwrite it.
+   - **Retention:** the 5 most recent, plus the first scan of each of the last 6 months. About
+     11 files, about 350 MB for the startup disk at today's 31 MB per scan. A setting turns it
+     off, deleting the ones kept.
+   - `diskmap history PATH` lists them, with how the total changed.
+   - The home page's saved scans list stays as it is: one per root, the newest.
+10. **Search** (feature 7):
+    - A search field at the right of the bar above the map (⌘F). Case-insensitive; matches part of
+      a name, or a wildcard pattern (`*.dmg`, `IMG_*`).
+    - **Highlighting:** blocks that match are outlined, and the rest are dimmed. A folder whose
+      name matches counts as a match, and so does everything in it.
+    - **Status bar:** "57 matches in 23 folders, 4.1 GB".
+    - **Moving between matches:** Return or ⌘G goes to the next match, zooming to its folder and
+      selecting it. ⇧⌘G goes back. Esc clears the search.
+    - It runs in the background as you type, after a 250 ms pause, since a whole disk takes about
+      0.4 s.
+11. **The list panel, with the largest files** (feature 2):
+    - A panel beside the map (View ▸ Show List, ⌘L), in a resizable split. Its tabs grow over the
+      next milestones: **Largest**, **Kinds**, **Changes**, **Duplicates**.
+    - **Largest:** the 500 largest files in the folder shown, so it follows zoom.
+      - Columns: Name, Size, Modified, Folder.
+      - Filters: at least a size (default 100 MB); not modified for 1, 2 or 5 years; a kind
+        (after 12).
+    - **With the map:** selecting a row selects its block, zooming to its folder if the block is
+      too small to see. Space, the context menu and Move to Trash work in the list as on the map,
+      and the list updates after a trash.
+12. **Colour by kind** (feature 3):
+    - View ▸ Colour By ▸ **Folder** (today's colours, the default) or **Kind of File**.
+    - **Kinds,** from the extension, or from the package a file is in:
+      - Video
+      - Photos and Images
+      - Music and Audio
+      - Documents
+      - Archives and Disk Images
+      - Apps: `.app` bundles and installers
+      - Developer: `.git`, `node_modules`, Xcode's DerivedData, build output
+      - Caches: anything inside a `Caches` folder
+      - Other
+    - **Packages count as one kind:** everything in a package (`.app`, `.photoslibrary`,
+      `.fcpbundle`) takes its kind, so a Photos library is all photos.
+    - **What's coloured:** folder title strips go neutral. Files are coloured by kind, and a block
+      of small items by the kind with the most bytes.
+    - **Kinds tab:** the total of each kind in the folder shown. Clicking a kind highlights its
+      files, using search's highlighting.
+    - Totals per kind are worked out once per scan in the background, about 1 s.
+    - The palette must stay distinct for colour-blind viewers, and work in both light and dark.
+13. **What changed since an earlier scan** (feature 1):
+    - File ▸ Compare With ▸ lists the earlier scans of this root with their dates. The earlier
+      scan loads in the background, taking about 1 s and 530 MB more memory.
+    - **Matching** is by path. Each folder gets its change in size. Files of 1 MB or more get one
+      too; smaller changes count only in their folder's total.
+    - **Changes view:** blocks keep their current sizes but are coloured by change:
+      - grown: red, darker for more
+      - shrunk: blue
+      - new: orange
+      - unchanged: faded
+    - **Hover card:** adds "Was 2.1 GB on 24 Oct (+3.2 GB)".
+    - **Changes tab:**
+      - A summary at the top: "Since 24 Oct 14:02: 12.4 GB more used".
+      - The biggest changes, by amount, with Path, Change, Now and Then. Removed items appear only
+        here, since they have no block.
+    - **Access levels:** folders unreadable in either scan are marked "not comparable" rather than
+      new or removed. Comparing an admin scan with a normal one would otherwise call every locked
+      folder new.
+14. **Duplicates** (feature 6):
+    - Item ▸ Find Duplicates in This Folder… (or the whole scan).
+    - **Candidates:** files of at least 1 MB (a setting) that share their exact length with
+      another. Files already sharing space don't count, since copying them again frees nothing:
+      hard links to the same file, and copies in the same APFS clone group.
+    - **Checking, cheapest first:** the first and last 64 KB of each candidate, then a full
+      SHA-256 in 4 MB chunks (MediaRater's approach), only where those match. Four threads read,
+      with the progress page counting bytes checked and Stop available.
+    - **Remembering hashes:** they're kept in Application Support by path, size and modified time,
+      so checking again only reads files that changed.
+    - **Duplicates tab:** groups sorted by the space their extra copies take (size × (copies − 1)).
+      Each group opens to its copies, with Quick Look, Show in Finder and Move to Trash for each.
+    - **Copies inside a package** (Photos library, app bundle) are marked "remove it in its app",
+      and Move to Trash is off for them, since trashing a file inside a library can damage it.
+    - **Turning copies into APFS clones** (same files, space shared) isn't in this milestone. It
+      would rewrite files, which needs a decision about the "never modify files" rule.
+
+**Later**
+
 - Animated zoom.
 - A live map that fills in during the scan.
-
-**Phase 3**
-
-- Duplicate finder (size first, then hashing), reusing MediaRater's hashing approach.
-- ~~APFS clone awareness~~: done after v1 (see "Found by the acceptance test").
 - Counting changed copies of clones by their private space (`ATTR_CMNEXT_PRIVATESIZE`), so a copy
   that's mostly shared isn't counted in full.
+- Suggestions for known space hogs, a collect-then-trash basket, marking iCloud-only files, and a
+  low-space warning in the menu bar (ideas from 2026-10-31, not chosen yet).
+- ~~APFS clone awareness~~: done after v1 (see "Found by the acceptance test").
 
 ## Risks and things to check
 
@@ -463,4 +554,8 @@ docs/                 PLAN.md, USER_GUIDE.md, DEVELOPER_GUIDE.md
 - **Name:** keep "DiskMap", or choose another?
 - **Move to Trash in v1:** it's in the plan because cleaning up is usually the next step after
   finding what's big. It's easy to defer.
-- **Default colours:** by top-level folder, or by file type?
+- **Default colours:** by top-level folder, or by file type? Planned: folder by default,
+  with kind as a choice in the View menu (milestone 12).
+- **Phase 2 choices to confirm:** how many earlier scans to keep (milestone 9), the default size
+  limits for the list and duplicates, the kinds and their colours, and whether duplicates may ever
+  be turned into clones.

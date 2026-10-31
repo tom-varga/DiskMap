@@ -48,17 +48,17 @@ WAITING_FOR_PASSWORD = "Waiting for an administrator's password…"
 LOCKED_TEXT = "Scan Locked Folders as Administrator…"
 
 
-def _scan_job(ctx: JobContext, scanner: walker.Scanner) -> Tree:
+def _scan_job(ctx: JobContext, scanner: walker.Scanner, keep_earlier: bool) -> Tree:
     tree = scanner.run()
     if not tree.cancelled:
-        store.save(tree)
+        store.save(tree, keep_earlier=keep_earlier)
     return tree
 
 
-def _admin_job(ctx: JobContext, scan: access.AdminScan) -> Tree:
+def _admin_job(ctx: JobContext, scan: access.AdminScan, keep_earlier: bool) -> Tree:
     tree = scan.run()
     if not tree.cancelled:
-        store.save(tree)
+        store.save(tree, keep_earlier=keep_earlier)
     return tree
 
 
@@ -391,7 +391,9 @@ class MainWindow(QMainWindow):
             note=WAITING_FOR_PASSWORD,
         )
         self._show_page(self.progress)
-        self.runner.start("admin-scan", f"admin scan {real}", _admin_job, scan)
+        self.runner.start(
+            "admin-scan", f"admin scan {real}", _admin_job, scan, self.settings.keep_earlier_scans
+        )
         self._progress.start()
         self._update_actions()
 
@@ -435,7 +437,9 @@ class MainWindow(QMainWindow):
         vol = volumes.scanned_volume(real)
         self.progress.start(f"Scanning {self.root_name}…", vol.used if vol else None, True)
         self._show_page(self.progress)
-        self.runner.start("scan", f"scan {real}", _scan_job, self._scanner)
+        self.runner.start(
+            "scan", f"scan {real}", _scan_job, self._scanner, self.settings.keep_earlier_scans
+        )
         self._progress.start()
         self._update_actions()
 
@@ -786,6 +790,9 @@ class MainWindow(QMainWindow):
         self._update_actions()
 
     def _change_settings(self, settings: Settings) -> None:
+        if self.settings.keep_earlier_scans and not settings.keep_earlier_scans:
+            freed = store.remove_history()
+            self.info.setText(f"Deleted the earlier scans kept ({fmt_size(freed)}).")
         self.settings = settings
         settings.save()
         self.act_hide_ignored.setChecked(settings.hide_ignored)

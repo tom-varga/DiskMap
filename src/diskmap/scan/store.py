@@ -6,6 +6,10 @@ the APFS clone groups, each preceded by its length. The header alone says what w
 of recent scans reads only that.
 ``marshal`` is fast and, unlike ``pickle``, never runs code while loading. Chunking keeps saving
 and loading from holding a second copy of the whole tree in memory.
+
+Each scan root has one saved scan, the newest. When a new scan replaces it, the old one moves to
+``scans/history/<root digest>/``, for comparing later; :func:`thin_history` keeps that short.
+Saving changes to the same scan (it keeps its ``scanned_at``) just overwrites it.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import io
 import marshal
 import os
 import struct
+import time
 from array import array
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,10 +43,23 @@ def support_dir() -> Path:
     return Path.home() / "Library" / "Application Support" / "DiskMap"
 
 
+#: Earlier scans of each root kept: the most recent few, plus the first scan of each recent month.
+KEEP_RECENT = 5
+KEEP_MONTHS = 6
+
+
+def _digest(real_root: str) -> str:
+    return hashlib.sha256(real_root.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
 def path_for(real_root: str) -> Path:
     """Return where the scan of ``real_root`` is saved by default."""
-    digest = hashlib.sha256(real_root.encode("utf-8", "surrogateescape")).hexdigest()[:16]
-    return support_dir() / "scans" / f"{digest}{SUFFIX}"
+    return support_dir() / "scans" / f"{_digest(real_root)}{SUFFIX}"
+
+
+def history_dir(real_root: str) -> Path:
+    """Return the folder holding the earlier scans of ``real_root``."""
+    return support_dir() / "scans" / "history" / _digest(real_root)
 
 
 @dataclass(frozen=True)
@@ -202,15 +220,39 @@ def loads(data: bytes) -> Tree:
     return read(io.BytesIO(data))
 
 
-def save(tree: Tree, path: Path | None = None) -> Path:
-    """Write ``tree`` to ``path`` (default: :func:`path_for` its root) and return the path."""
+def save(tree: Tree, path: Path | None = None, *, keep_earlier: bool = True) -> Path:
+    """Write ``tree`` to ``path`` (default: :func:`path_for` its root) and return the path.
+
+    Args:
+        keep_earlier: when saving to the default place, move the scan it replaces into the
+            history (if it's an earlier scan, not this one saved before), then thin the history.
+    """
+    default = path is None
     path = path or path_for(tree.real_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     with tmp.open("wb") as f:
         write(tree, f)
+    moved = default and keep_earlier and _keep_earlier(path, tree)
     tmp.replace(path)
+    if moved:
+        thin_history(tree.real_root)
     return path
+
+
+def _keep_earlier(path: Path, tree: Tree) -> bool:
+    """Move the scan saved at ``path`` into the history if ``tree`` is a newer scan of its root."""
+    try:
+        old = read_header(path)
+    except (OSError, ValueError):
+        return False
+    if old.scanned_at == tree.scanned_at or old.real_root != tree.real_root:
+        return False
+    folder = history_dir(tree.real_root)
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(old.scanned_at))
+    path.replace(folder / f"{stamp}{SUFFIX}")
+    return True
 
 
 def load(path: Path) -> Tree:
@@ -262,3 +304,57 @@ def list_saved() -> list[Saved]:
 def remove(path: Path) -> None:
     """Delete a saved scan (DiskMap's own file, never anything scanned)."""
     path.unlink(missing_ok=True)
+
+
+def list_history(real_root: str) -> list[Saved]:
+    """Return the earlier scans of ``real_root``, newest first, leaving out unreadable ones."""
+    found = []
+    for path in history_dir(real_root).glob(f"*{SUFFIX}"):
+        try:
+            found.append(read_header(path))
+        except (OSError, ValueError):
+            continue
+    found.sort(key=lambda s: s.scanned_at, reverse=True)
+    return found
+
+
+def thin_history(real_root: str, now: float | None = None) -> list[Path]:
+    """Delete the earlier scans of ``real_root`` that aren't kept, and return their paths.
+
+    Kept: the :data:`KEEP_RECENT` most recent, and the first scan of each of the last
+    :data:`KEEP_MONTHS` months (this one included). Files this version can't read go too.
+    """
+    history = list_history(real_root)
+    keep = {s.path for s in history[:KEEP_RECENT]}
+    this_month = _month(time.time() if now is None else now)
+    first_of: dict[int, Path] = {}
+    for s in history:  # newest first, so each month ends up with its earliest scan
+        if this_month - _month(s.scanned_at) < KEEP_MONTHS:
+            first_of[_month(s.scanned_at)] = s.path
+    keep |= set(first_of.values())
+    gone = [p for p in history_dir(real_root).glob(f"*{SUFFIX}") if p not in keep]
+    for p in gone:
+        p.unlink(missing_ok=True)
+    return gone
+
+
+def _month(t: float) -> int:
+    """Number the local calendar month of time ``t``, so consecutive months differ by 1."""
+    when = time.localtime(t)
+    return when.tm_year * 12 + when.tm_mon
+
+
+def remove_history(real_root: str | None = None) -> int:
+    """Delete the earlier scans of ``real_root`` (default: every root); return the bytes freed."""
+    base = history_dir(real_root) if real_root else support_dir() / "scans" / "history"
+    freed = 0
+    for p in base.rglob(f"*{SUFFIX}"):
+        freed += p.stat().st_size
+        p.unlink(missing_ok=True)
+    return freed
+
+
+def history_size() -> int:
+    """Return the bytes the earlier scans of every root take."""
+    base = support_dir() / "scans" / "history"
+    return sum(p.stat().st_size for p in base.rglob(f"*{SUFFIX}"))

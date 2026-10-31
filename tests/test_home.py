@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMessageBox
 
 from diskmap.gui import home as home_mod
 from diskmap.gui.home import HomePage
@@ -55,7 +56,7 @@ def test_clicking_a_location_asks_to_open_it(qtbot):
     assert signal.args == ["/"]
 
 
-def test_recents_open_rescan_and_remove(qtbot, window: MainWindow, sample: Path):
+def test_recents_open_rescan_and_remove(qtbot, window: MainWindow, sample: Path, monkeypatch):
     window.open_path(str(sample))
     wait_idle(qtbot, window)
     assert window.on_map
@@ -76,11 +77,17 @@ def test_recents_open_rescan_and_remove(qtbot, window: MainWindow, sample: Path)
     wait_idle(qtbot, window)
     assert window.on_map and window.tree.root.count == 6
 
-    # Remove: forgets the saved scan only.
+    # Remove: asks first, since the rescan kept the earlier scan, then forgets both.
     window.go_home()
+    assert len(store.list_history(str(sample))) == 1
+    answers = [QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: answers.pop(0))
+    QTest.mouseClick(window.home.remove_button, Qt.MouseButton.LeftButton)
+    assert recent_names(window.home) == ["sample"]  # cancelled
     QTest.mouseClick(window.home.remove_button, Qt.MouseButton.LeftButton)
     assert recent_names(window.home) == []
     assert not store.path_for(str(sample)).exists()
+    assert store.list_history(str(sample)) == []
     assert sample.exists()
     assert not window.home.open_button.isEnabled()
 

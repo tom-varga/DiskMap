@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QTreeWidget,
@@ -268,9 +269,24 @@ class HomePage(QWidget):
 
     def _remove_recent(self) -> None:
         s = self.selected_saved()
-        if s is not None:
-            store.remove(s.path)
-            self.refresh()
+        if s is None:
+            return
+        earlier = store.list_history(s.real_root)
+        if earlier:
+            answer = QMessageBox.question(
+                self,
+                "Remove Saved Scan",
+                f"Remove the saved scan of {s.display_root}, and the "
+                f"{fmt_count(len(earlier), 'earlier scan')} kept for comparing?\n\n"
+                "Earlier scans can't be made again.",
+                QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            store.remove_history(s.real_root)
+        store.remove(s.path)
+        self.refresh()
 
 
 def _heading(text: str) -> QLabel:
