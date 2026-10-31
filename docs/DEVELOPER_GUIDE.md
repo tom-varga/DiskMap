@@ -7,8 +7,16 @@ still to come.
 
 ```
 src/diskmap/
-  cli.py            Click: scan / top / volumes / access, and the hidden scan-worker
+  cli.py            Click: gui / scan / top / volumes / access, and the hidden scan-worker
   units.py          size and count formatting
+  layout/
+    treemap.py      squarified layout with title strips, detail limit, hit testing (no Qt)
+  gui/
+    __init__.py     run_gui()
+    main_window.py  location bar, map, status bar, menus; runs scans and loads on the JobRunner
+    map_view.py     MapView: lays out and paints the map into a cached pixmap
+    colours.py      one hue per top-level folder, shaded by depth
+    jobs.py         JobRunner (single-slot, from MediaRater)
   scan/             pure Python, no Qt
     bulk.py         getattrlistbulk() through ctypes: one call reads many entries
     fallback.py     os.scandir + lstat, for volumes without bulk attributes
@@ -19,6 +27,9 @@ src/diskmap/
     volumes.py      mounted volumes, per-volume usage, the Data-volume mapping
     access.py       Full Disk Access check, admin scan through osascript
 packaging/
+  app_entry.py      the .app's entry point: GUI, or scan-worker for admin scans
+  diskmap.spec      PyInstaller spec
+  make_icon.py      draws AppIcon.icns (committed; rerun only to change the design)
   make_cert.sh      the local code-signing identity (`make cert`)
 spikes/             the benchmark scripts from planning
 tests/              helpers.py builds trees and has a plain-lstat reference to compare with
@@ -71,6 +82,38 @@ A full scan of this Mac is 2.57M files in 340k folders.
 - **Why `marshal` and not `pickle`:** `marshal` never runs code while loading.
 - **Why chunks:** encoding the whole tree at once doubled peak memory.
 
+## The map
+
+`layout/treemap.py` turns a folder into nested `Box`es. It's pure Python, so it's tested without
+Qt.
+
+- **Squarified layout:** a folder's items are sorted largest first and laid in rows along the
+  shorter side. A row gets a new item only while that keeps its blocks closer to square.
+- **Title strips:** every folder with room gets a 15 px title strip, and its contents go below it,
+  inset 2 px.
+- **Two limits keep the block count bounded:**
+  - A folder narrower than 4 px either way isn't divided further.
+  - Items that would come out under 4×4 px are merged into one hatched "small items" block.
+  The whole disk at window size comes to about 4,300 blocks.
+- **Colours:** each top-level folder of the scan gets a hue (largest first: green, teal, blue,
+  purple…). Everything inside it keeps that hue, even when zoomed in.
+- **Painting:** `MapView` lays out and paints into a pixmap at the screen's pixel ratio. The pixmap
+  is redrawn only when the folder, the tree or the size changes. Resizes wait 60 ms for the size to
+  settle, and the old drawing shows meanwhile.
+
+`MainWindow.open_path` loads the saved scan on the `JobRunner` if there is one, and otherwise
+scans. If the saved scan can't be read, it scans instead. A `QTimer` polls `Scanner.progress()`
+during a scan. A stopped scan leaves the previous map in place and isn't saved.
+
+## Packaging
+
+- **`make app`** runs PyInstaller, then re-signs the bundle with "DiskMap Local Signing" if
+  `make cert` has created it. Otherwise the bundle stays signed ad hoc.
+- **`app_entry.py`** sends `scan-worker` to the CLI. An admin scan in the packaged app runs the
+  app's own executable as root with that argument.
+- **Check a build** by running `dist/DiskMap.app/Contents/MacOS/DiskMap` directly, so its output
+  is visible.
+
 ## Things learned the hard way
 
 - **`getattrlistbulk` packs folder attributes only for folders and file attributes only for
@@ -98,6 +141,10 @@ A full scan of this Mac is 2.57M files in 340k folders.
 
 ## Testing
 
+- GUI tests run offscreen (`QT_QPA_PLATFORM` is set at the top of `tests/conftest.py`). Modal
+  dialogs are patched out, because one would hang the offscreen event loop.
+- Pixel checks multiply by the image's device pixel ratio and compare `rgb()` values: a `QColor`
+  made with `fromHslF` doesn't compare equal to the same colour read back from an image.
 - `tests/helpers.oracle()` totals a tree with plain `lstat`, counting the way `du` does. Most
   scanner tests compare against it, for both readers and several thread counts.
 - `test_mount_points_are_not_entered` attaches an 8 MB APFS disk image with `hdiutil`.

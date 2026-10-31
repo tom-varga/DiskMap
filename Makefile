@@ -1,10 +1,12 @@
 # Recipes go through `uv run` so they work in any shell, with or without the
 # venv activated, and in CI where nothing is activated at all.
 UV := uv run
+APP_NAME := DiskMap
+SIGN_ID := DiskMap Local Signing
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install test lint fmt fmt-check type ci hooks cert clean
+.PHONY: help install test lint fmt fmt-check type ci hooks cert app dmg clean
 
 help:
 	@echo "diskmap developer targets (run 'uv sync' first):"
@@ -17,6 +19,8 @@ help:
 	@echo "  make install     - uv sync (app + dev tools)"
 	@echo "  make hooks       - install the pre-commit git hooks (run once per clone)"
 	@echo "  make cert        - create the local code-signing identity (once per Mac)"
+	@echo "  make app         - build the standalone macOS app (dist/DiskMap.app)"
+	@echo "  make dmg         - package the app as a drag-to-install .dmg"
 	@echo "  make clean       - remove caches and build artifacts"
 
 install:  ## Sync the venv with pyproject (including dev tools)
@@ -26,14 +30,14 @@ test:  ## Run the test suite
 	$(UV) pytest
 
 lint:  ## Check style and likely bugs (ruff)
-	$(UV) ruff check src tests
+	$(UV) ruff check src tests packaging
 
 fmt:  ## Reformat the code (ruff format + import ordering)
-	$(UV) ruff format src tests
-	$(UV) ruff check --fix --select I src tests
+	$(UV) ruff format src tests packaging
+	$(UV) ruff check --fix --select I src tests packaging
 
 fmt-check:  ## Verify formatting without changing files
-	$(UV) ruff format --check src tests
+	$(UV) ruff format --check src tests packaging
 
 type:  ## Type-check (mypy)
 	$(UV) mypy
@@ -46,6 +50,25 @@ hooks:  ## Install the pre-commit git hooks
 
 cert:  ## Create the self-signed code-signing identity that keeps Full Disk Access across rebuilds
 	packaging/make_cert.sh
+
+app:  ## Build the standalone macOS app (dist/DiskMap.app), signed with $(SIGN_ID) if it exists
+	uv run --group build pyinstaller packaging/diskmap.spec --noconfirm --clean
+	@if security find-identity -v -p codesigning | grep -q '"$(SIGN_ID)"'; then \
+		codesign --force --deep --sign "$(SIGN_ID)" "dist/$(APP_NAME).app" && \
+		echo "\nSigned with \"$(SIGN_ID)\": Full Disk Access survives rebuilds."; \
+	else \
+		echo "\nSigned ad hoc. Run 'make cert' once so Full Disk Access survives rebuilds."; \
+	fi
+
+dmg: app  ## Package the app as a drag-to-install .dmg (dist/DiskMap.dmg)
+	rm -rf "dist/.dmg-staging" "dist/$(APP_NAME).dmg"
+	mkdir -p "dist/.dmg-staging"
+	cp -R "dist/$(APP_NAME).app" "dist/.dmg-staging/"
+	ln -s /Applications "dist/.dmg-staging/Applications"
+	hdiutil create -volname "$(APP_NAME)" -srcfolder "dist/.dmg-staging" \
+		-ov -format UDZO "dist/$(APP_NAME).dmg"
+	rm -rf "dist/.dmg-staging"
+	@echo "\nCreated dist/$(APP_NAME).dmg"
 
 clean:  ## Remove caches and build artifacts
 	rm -rf .pytest_cache .ruff_cache .mypy_cache dist build

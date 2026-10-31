@@ -211,6 +211,19 @@ def scan_target(path: str) -> tuple[str, str]:
     return path, path
 
 
+def display_name(real_root: str, display_root: str) -> str:
+    """Return what to call a scan's root: a volume's name, or the folder's own name."""
+    try:
+        if display_root == "/":
+            return volume_for("/").name
+        vol = scanned_volume(real_root)
+    except OSError:
+        vol = None
+    if vol is not None:
+        return vol.name
+    return os.path.basename(display_root.rstrip("/")) or display_root
+
+
 def scanned_volume(real_root: str) -> Volume | None:
     """Return the volume, if ``real_root`` is the top of one, so totals can be compared with it."""
     try:

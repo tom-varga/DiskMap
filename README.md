@@ -3,8 +3,8 @@
 See where disk space goes, as a zoomable map of nested blocks sized by how much space each folder
 and file uses.
 
-**Status:** the scanner and command line work. The map window isn't built yet; see
-[the plan](docs/PLAN.md).
+**Status:** the scanner, the command line and a first map window work. Clicking, zooming and
+hovering come next; see [the plan](docs/PLAN.md).
 
 - **Fast:** a whole Macintosh HD (2.9 million entries) scans in about 12 seconds, reading folders
   with macOS's bulk directory call from 8 threads.
@@ -24,6 +24,7 @@ and file uses.
 
 ```bash
 uv sync
+diskmap gui                       # the map of the startup disk (or: diskmap gui ~/Library)
 diskmap scan                      # the startup disk, largest items first
 diskmap scan ~/Library --depth 2  # any folder, two levels deep
 diskmap scan / --denied           # also list the folders that couldn't be read
@@ -41,5 +42,6 @@ diskmap access                    # does this process have Full Disk Access?
 ```bash
 make help    # all targets
 make ci      # lint + format check + mypy + tests
+make app     # build dist/DiskMap.app
 make cert    # once per Mac: the signing identity that keeps Full Disk Access across rebuilds
 ```

@@ -29,3 +29,16 @@ def support_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     d = tmp_path / "support"
     monkeypatch.setenv("DISKMAP_SUPPORT_DIR", str(d))
     return d
+
+
+@pytest.fixture(autouse=True)
+def _no_modals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unexpected modal wedges the offscreen event loop forever."""
+    from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+
+    for name in ("information", "warning", "critical", "about", "question"):
+        monkeypatch.setattr(QMessageBox, name, staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QDialog, "exec", lambda self, *a, **k: 0)
+    # The static convenience dialogs run their own C++ event loop, which the
+    # exec() patch above doesn't reach. Default: cancelled.
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: ""))

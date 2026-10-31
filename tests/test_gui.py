@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from PySide6.QtGui import QColor
+
+from diskmap.gui import colours
+from diskmap.gui.main_window import MainWindow
+from diskmap.gui.map_view import MapView
+from diskmap.layout import treemap as tm
+from diskmap.scan import store, walker
+
+pytestmark = pytest.mark.gui
+
+
+@pytest.fixture
+def window(qtbot) -> MainWindow:
+    w = MainWindow()
+    qtbot.addWidget(w)
+    w.resize(1000, 700)
+    w.show()
+    return w
+
+
+def wait_idle(qtbot, w: MainWindow) -> None:
+    qtbot.waitUntil(lambda: not w.runner.is_running() and w._scanner is None, timeout=10_000)
+
+
+def test_map_draws_a_scan(qtbot, sample: Path):
+    view = MapView()
+    qtbot.addWidget(view)
+    view.resize(800, 600)
+    view.set_tree(walker.scan(str(sample)))
+    image = view.render_pixmap().toImage()
+    dpr = image.devicePixelRatio()
+
+    def pixel(x: float, y: float) -> int:
+        return image.pixelColor(int(x * dpr), int(y * dpr)).rgb()
+
+    box = view.root_box
+    assert box is not None and tm.count(box) > 5
+    # The root's title strip is drawn in the root's folder colour.
+    assert pixel(400, 3) == colours.folder_fill(-1, 0).rgb()
+    # A file tile is drawn in its pale tint, not the folder colour.
+    f = next(b for b in box.walk() if b.kind == tm.FILE and b.w > 30 and b.h > 30)
+    inside = image.pixelColor(int((f.x + 10) * dpr), int((f.y + f.h / 2) * dpr))
+    assert inside.rgb() != colours.folder_fill(f.group, f.depth - 1).rgb()
+    assert inside.lightness() > 180
+
+
+def test_message_replaces_the_map(qtbot, sample: Path):
+    view = MapView()
+    qtbot.addWidget(view)
+    view.resize(400, 300)
+    view.set_message("Scanning…")
+    view.show()
+    image = view.grab().toImage()
+    assert image.pixelColor(5, 5).rgb() != QColor(colours.FREE).rgb()
+
+
+def test_zooming_in_keeps_colours(qtbot, sample: Path):
+    tree = walker.scan(str(sample))
+    view = MapView()
+    qtbot.addWidget(view)
+    view.resize(800, 600)
+    view.set_tree(tree)
+    docs = tree.find(str(sample / "docs"))
+    whole = view.ensure_layout()
+    group = next(b.group for b in whole.walk() if b.dir is docs and b.kind == tm.FOLDER)
+    with qtbot.waitSignal(view.topChanged):
+        view.set_top(docs)
+    zoomed = view.ensure_layout()
+    assert zoomed.dir is docs and zoomed.group == group
+
+
+def test_first_open_scans_and_saves(qtbot, window: MainWindow, sample: Path):
+    window.open_path(str(sample))
+    wait_idle(qtbot, window)
+    assert window.tree is not None
+    assert window.tree.root.count == 7
+    assert store.path_for(str(sample)).exists()
+    assert window.crumb.text().startswith("sample   (")
+    assert "Scanned" in window.info.text() and "7 files" in window.info.text()
+    assert window.windowTitle() == "DiskMap — sample"
+
+
+def test_reopening_uses_the_saved_scan(qtbot, window: MainWindow, sample: Path):
+    window.open_path(str(sample))
+    wait_idle(qtbot, window)
+    first = window.tree
+    (sample / "a.bin").unlink()
+    window.open_path(str(sample))
+    wait_idle(qtbot, window)
+    assert window.tree is not first
+    assert window.tree.root.count == first.root.count  # from the saved scan
+    window.rescan()
+    wait_idle(qtbot, window)
+    assert window.tree.root.count == first.root.count - 1
+
+
+def test_unreadable_saved_scan_falls_back_to_scanning(qtbot, window: MainWindow, sample: Path):
+    path = store.path_for(str(sample))
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"junk")
+    window.open_path(str(sample))
+    wait_idle(qtbot, window)
+    assert window.tree is not None and window.tree.root.count == 7
+
+
+def test_stopping_a_scan_keeps_the_previous_map(
+    qtbot, window: MainWindow, sample: Path, monkeypatch
+):
+    window.open_path(str(sample))
+    wait_idle(qtbot, window)
+    shown = window.tree
+    started = walker.Scanner.run
+
+    def cancel_then_run(self):
+        self.cancel()
+        return started(self)
+
+    monkeypatch.setattr(walker.Scanner, "run", cancel_then_run)
+    window.rescan()
+    wait_idle(qtbot, window)
+    assert window.tree is shown
+
+
+def test_logical_toggle(qtbot, window: MainWindow, sample: Path):
+    window.open_path(str(sample))
+    wait_idle(qtbot, window)
+    window.act_logical.trigger()
+    assert window.map.ensure_layout().size == window.tree.root.logical_size
+
+
+def test_full_disk_access_button(qtbot, window: MainWindow, monkeypatch):
+    from diskmap.scan import access
+
+    monkeypatch.setattr(access, "full_disk_access", lambda: False)
+    window.refresh_access()
+    assert window.fda_label.text() == "Full Disk Access: off"
+    assert window.fda_button.isVisibleTo(window)
+    monkeypatch.setattr(access, "full_disk_access", lambda: True)
+    window.refresh_access()
+    assert not window.fda_button.isVisibleTo(window)

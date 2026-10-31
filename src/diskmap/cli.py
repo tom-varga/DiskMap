@@ -31,6 +31,16 @@ def main() -> None:
     """See where disk space goes."""
 
 
+@main.command()
+@click.argument("path", required=False, type=click.Path(exists=True, file_okay=False))
+def gui(path: str | None) -> None:
+    """Open the map of PATH (default: the startup disk), using its saved scan if there is one."""
+    # Imported lazily so PySide6 never loads for plain CLI use.
+    from .gui import run_gui
+
+    raise SystemExit(run_gui(path=path))
+
+
 def _run_scan(real: str, display: str, threads: int, reader: str) -> Tree:
     """Scan with a live progress line on stderr when it's a terminal."""
     scanner = walker.Scanner(

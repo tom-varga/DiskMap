@@ -8,7 +8,7 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 
 ## Status (2026-10-31)
 
-**Milestones 1 and 2 are built, and milestone 3 is partly done.** `make ci` passes (50 tests).
+**Milestones 1, 2 and 4 are built, and milestone 3 is partly done.** `make ci` passes (73 tests).
 
 - **The full scan of Macintosh HD:**
   - 2.57M files in 340k folders, 697.3 GB, in 11.9 s
@@ -18,17 +18,25 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 - **Not seen:** 160.6 GB of the Data volume's 857.9 GB. 856 folders couldn't be read:
   - 679 were blocked by privacy protection (`EPERM`), which Full Disk Access fixes
   - 177 are readable only by their owner (`EACCES`), which an admin scan fixes
+- **The map (milestone 4):**
+  - Laying out the whole disk at window size takes 11 ms (about 4,300 blocks).
+  - Drawing it at Retina resolution takes about 30 ms, or 290 ms the first time, while font
+    caches fill.
+  - `diskmap gui` and `DiskMap.app` open the saved scan of the startup disk, or scan it first.
+    The status bar says what wasn't seen and whether the app has Full Disk Access.
 - **Milestone 3 so far:**
   - **Full Disk Access detection works.** From a terminal it reports the terminal app's permission.
+  - **`make app` builds a 101 MB `DiskMap.app`.** It signs the app with the `make cert` identity
+    when there is one.
   - **`make cert` is written.** Its certificate generation was tested, but its keychain import and
-    trust steps haven't been run yet.
-  - **The admin scan's command path works through `osascript`.** It still needs one run with your
-    password, to see how many of the 856 folders it opens.
-  - **Checking that Full Disk Access survives a rebuild needs a packaged app,** so it moves to
-    milestone 4.
+    trust steps haven't been run yet. Until they have, it isn't known whether Full Disk Access
+    survives a rebuild.
+  - **The admin scan works up to the root step.** It goes through `osascript`, and the frozen
+    app's `scan-worker` path is tested too. It still needs one run with your password, to see how
+    many of the 856 folders it opens.
 - **Not measured yet:** a first scan after a restart.
 
-The CLI is in the README. How the scanner works, and what was learned along the way, is in
+The CLI is in the README. How the scanner and the map work, and what was learned along the way, is in
 `docs/DEVELOPER_GUIDE.md`.
 
 ## What the app needs

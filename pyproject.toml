@@ -7,6 +7,7 @@ description = "See where disk space goes, as a zoomable map of nested blocks"
 requires-python = ">=3.14"
 dependencies = [
     "click>=8.1.7",
+    "PySide6>=6.11",
 ]
 
 [project.scripts]
@@ -32,12 +33,23 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "pre-commit>=3.8",
+    "pytest-qt>=4.4",
+]
+# Separate from dev: only needed to build the standalone .app.
+build = [
+    "pyinstaller>=6.22",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-markers = ["mount: attaches a small disk image with hdiutil"]
+# QT_QPA_PLATFORM=offscreen is set in tests/conftest.py, which runs before
+# PySide6 is imported -- the only point at which the platform plugin can be
+# chosen.
+markers = [
+    "mount: attaches a small disk image with hdiutil",
+    "gui: exercises PySide6 widgets",
+]
 
 [tool.ruff]
 line-length = 100
@@ -71,10 +83,12 @@ convention = "google"
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011", "D"]
 "spikes/*" = ["D", "E", "B", "SIM", "UP", "C4", "I"]
+# `parent=QModelIndex()`-style defaults are the required signatures for Qt's API.
+"src/diskmap/gui/*.py" = ["B008"]
 
 [tool.mypy]
 python_version = "3.14"
-files = ["src/diskmap"]
+files = ["src/diskmap", "packaging"]
 warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
