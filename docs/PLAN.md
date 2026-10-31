@@ -8,7 +8,32 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 
 ## Status (2026-10-31)
 
-**Milestones 1, 2 and 4–7 are built, and milestone 3 is partly done.** `make ci` passes (121 tests).
+**v1 is built: milestones 1, 2 and 4–8.** Milestone 3 needs two checks only you can run (below).
+`make ci` passes (125 tests). `make dmg` builds a 46 MB `DiskMap.dmg`.
+
+### Acceptance test (2026-10-31)
+
+| Check | Goal | Result |
+|---|---|---|
+| Full scan of Macintosh HD | under 30 s | **11.9 s**: 2.58M files, 345k folders, 699.0 GB |
+| Memory | under 600 MB | CLI scan and save: 470 MB. App with the map open: 547 MB. |
+| Map after a scan | under 0.5 s | Opening the saved scan takes 0.83 s; the first draw takes 52 ms. |
+| Hover | instant | 6 µs to find the block and build its tooltip |
+| Totals against `du -sk` | equal | Equal for `~/Library`, `/Applications`, `/opt`, `~/Movies`, `~/Projects` and `Extreme Pro/Everything` |
+| External drive on its own | works | `/Volumes/Extreme Pro`: 68k files in 0.5 s |
+| Not Scanned shrinks with Full Disk Access, then with an admin scan | — | **Not run yet:** needs `make cert`, the permission, and your password |
+| First scan after a restart | — | **Not measured:** every timing above had folder data cached |
+
+**Found by the acceptance test: APFS clones are counted once per copy.**
+- The scan of Extreme Pro adds up to 688.9 GB, but the volume uses 555.8 GB.
+- The 133 GB difference is files that share their blocks, such as MediaRater's exported clones.
+  `du` counts them the same way.
+- The CLI and the status bar now say so, rather than reporting "0 bytes not seen".
+- APFS reports a clone ID and a share count for each file (`ATTR_CMNEXT_CLONEID`,
+  `ATTR_CMNEXT_CLONE_REFCNT`), so clones could be counted once, like hard links. That's a choice
+  about what the map shows, so it's left for you to decide.
+
+### What's built
 
 - **The full scan of Macintosh HD:**
   - 2.57M files in 340k folders, 697.3 GB, in 11.9 s
@@ -66,6 +91,11 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
       in **Settings…** (⌘,).
     - View › Leave Out Ignored Items switches it off without forgetting the list.
     - It's kept in `settings.json` in Application Support.
+- **Packaging and docs (milestone 8):**
+  - **Help ▸ DiskMap Help** shows `docs/USER_GUIDE.md` in a window beside the map. The guide is
+    bundled in the app, and every Contents link has a heading to jump to.
+  - **About DiskMap** is in the app menu.
+  - **`make dmg`** builds `DiskMap.dmg`.
 - **Milestone 3 so far:**
   - **Full Disk Access detection works.** From a terminal it reports the terminal app's permission.
   - **`make app` builds a 101 MB `DiskMap.app`.** It signs the app with the `make cert` identity

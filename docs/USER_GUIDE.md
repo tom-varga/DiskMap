@@ -1,0 +1,228 @@
+# DiskMap User Guide
+
+DiskMap shows where your disk space goes. It draws a disk or folder as a map of nested blocks. The
+bigger a block, the more space it uses. You can zoom into any folder, see what everything is, and
+move what you don't need to the Trash.
+
+**DiskMap never changes your files.** The only thing it can do to them is Move to Trash, and it
+always asks first. You can put anything back from the Trash in Finder.
+
+## Contents
+
+- [The home page](#the-home-page)
+- [Reading the map](#reading-the-map)
+- [Moving around](#moving-around)
+- [Doing something with an item](#doing-something-with-an-item)
+- [What the sizes mean](#what-the-sizes-mean)
+- [Seeing everything](#seeing-everything)
+- [The ignore list](#the-ignore-list)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [The command line](#the-command-line)
+- [Where things are kept](#where-things-are-kept)
+- [Troubleshooting / FAQ](#troubleshooting--faq)
+
+## The home page
+
+DiskMap opens to its home page. Choose **Go ▸ Home** (⇧⌘H) or the **Home** button above the map to
+come back to it.
+
+- **Locations** lists every disk that's connected, with a bar showing how full it is, plus your
+  home folder. Each one says when you last scanned it. Click one to see its map:
+  - If it has been scanned before, the saved scan opens straight away.
+  - If not, it's scanned first.
+- **Recent Scans** lists the scans DiskMap has kept, newest first.
+  - **Open** shows the saved scan.
+  - **Rescan** scans it again.
+  - **Remove** forgets the saved scan. Nothing on the disk is touched.
+- **New Scan…** (⌘N) lets you pick any folder to scan.
+- **The banner at the top** says whether DiskMap can see everything (see
+  [Seeing everything](#seeing-everything)).
+
+**Scanning** shows a page with what's been found so far: files, folders, size, time taken, and the
+folder being read. Scanning a whole disk also shows a bar that fills up as it goes. A whole
+Macintosh HD takes about 12–30 seconds. **Stop** (⌘.) goes back to where you started and keeps
+nothing.
+
+## Reading the map
+
+- **Every block is a folder or a file,** sized by how much space it uses.
+- **A folder** is a coloured box with its name and size in a strip across the top. What's inside
+  it is laid out below the strip.
+- **A file** is a pale tile with a folded corner. Its name and size show when there's room.
+- **Colours** come from the top-level folders. Everything inside the largest one is green, the
+  next is teal, then blue, purple and so on. A folder keeps its colour when you zoom in.
+- **Hatched blocks** stand for many items too small to draw on their own. The block says how many
+  and how much space they use together. Zoom in to see them.
+
+When the map shows a whole disk, it has extra blocks beside the disk's contents:
+
+| Block | What it is |
+|---|---|
+| **Free Space** (black) | Space the disk has free. |
+| **Not Scanned** (grey) | Space the disk says is in use but the scan couldn't see. Double-click it to find out why (see [Seeing everything](#seeing-everything)). |
+| **macOS System** (slate) | The startup disk's sealed system volume, which holds macOS itself. Shown for the startup disk only. |
+
+The **status bar** at the bottom says when the scan was made, how many files it found, how much
+wasn't seen, and how many folders couldn't be read.
+
+## Moving around
+
+- **Point at a block** to outline it. Its path and size show in the status bar. Wait a moment and a
+  tooltip shows its size, how many files it holds, when it was modified, and its full path.
+- **Click** to select a block (blue outline). **Escape** clears the selection.
+- **Double-click a folder's title strip** to zoom into that folder. Double-click a file to zoom
+  into the folder holding it.
+- **The path above the map** shows where you are. Click any folder in it to go back there.
+- **‹ ›** (⌘[ and ⌘]) go back and forward, like a web browser.
+- **⌘↑** goes to the enclosing folder, **⌘↓** zooms into the selected folder, and **⇧⌘↑** shows
+  the whole scan again.
+
+## Doing something with an item
+
+Select a block, then use the **Item** menu or right-click it:
+
+| Command | What it does |
+|---|---|
+| **Zoom In** | Shows that folder on its own. |
+| **Quick Look** (Space) | Previews the file or folder. Press Space again to close it. |
+| **Open** (⌘O) | Opens a file in its usual app, or a folder in Finder. |
+| **Show in Finder** (⇧⌘R) | Opens a Finder window with the item selected. |
+| **Copy Path** (⌥⌘C) | Copies the item's full path. |
+| **Rescan This Folder** (⌥⌘R) | Scans just that folder again, after you've changed something in it outside DiskMap. |
+| **Ignore This Folder** | Adds the folder to the ignore list (see [The ignore list](#the-ignore-list)). |
+| **Ignore Everything Named "…"** | Ignores everything with that name, anywhere. |
+| **Move to Trash…** (⌘⌫) | Moves the item to the Trash, after asking. The map and the saved scan update straight away. |
+
+The disk or folder you scanned can't be moved to the Trash from its own map.
+
+**Moving to the Trash doesn't free the space yet.** The space comes back when you empty the Trash.
+
+## What the sizes mean
+
+- **Sizes are the space actually used on the disk,** not the length of each file. They differ for:
+  - very small files, which still take a whole block on the disk
+  - "sparse" files, such as virtual machine disks, which can claim to be huge while using little
+  - files kept in iCloud that aren't downloaded, which use nothing on this Mac
+
+  To see the lengths instead, choose **View ▸ Show File Lengths Instead of Space Used**.
+- **Sizes are in powers of 1000,** as Finder shows them: 1 GB is 1,000,000,000 bytes.
+- **Hard links** (one file with several names) are counted once.
+- **Other disks are never included.** Scanning Macintosh HD doesn't count an external drive that's
+  plugged in. Scan that drive on its own.
+- **Copies made by duplicating a file in Finder** can share space on the disk without showing it.
+  DiskMap counts each copy in full, so these add up to more than the disk uses.
+
+## Seeing everything
+
+macOS keeps some folders from apps unless you allow it. Anything DiskMap can't read ends up in
+**Not Scanned**. There are two ways to see more.
+
+**1. Full Disk Access** lets DiskMap read the folders macOS protects for privacy: Mail, Messages,
+Safari, other apps' data and so on.
+1. Click **Turn On Full Disk Access…** on the home page, or open **System Settings ▸ Privacy &
+   Security ▸ Full Disk Access**.
+2. Turn on **DiskMap**. If it isn't in the list, click **+** and choose DiskMap in Applications.
+3. Quit DiskMap and open it again, then rescan.
+
+The status bar under the map says whether Full Disk Access is on.
+
+**2. Rescan as Administrator…** (File menu) also reads the folders that only an administrator can
+open, such as other users' home folders and parts of the system. macOS asks for an administrator's
+password each time. While it runs, the progress page can't show counts.
+
+**The Not Scanned panel.** Double-click **Not Scanned**, or choose **View ▸ What Wasn't Scanned…**,
+to see:
+- every folder that couldn't be read, and why
+- how many local Time Machine snapshots the disk has
+- how much space macOS could free on its own ("purgeable" space, from snapshots and caches)
+
+Some space always stays unseen, even as an administrator. Snapshots, purgeable space and the space
+the file system uses for itself aren't files, so no scan can list them.
+
+## The ignore list
+
+Ignore things you don't want in the way, such as `node_modules` folders or a backup you know about.
+Ignored items in a folder are merged into one hatched **"ignored items"** block, so every total
+still matches the disk.
+
+- **Add to the list:**
+  - Item ▸ **Ignore This Folder** ignores one folder.
+  - Item ▸ **Ignore Everything Named "…"** ignores everything with that name.
+- **Edit the list** in **Settings…** (⌘,):
+  - A **name** ignores everything called that, anywhere. Wildcards work: `node_modules`,
+    `*.photoslibrary`, `Cache*`.
+  - A **folder path** starting with `/` or `~` ignores just that folder, such as `~/Backups`.
+- **View ▸ Leave Out Ignored Items** switches the list off and on, without forgetting it.
+
+The ignore list only changes the map. Scans still read everything.
+
+## Keyboard shortcuts
+
+| Keys | Command |
+|---|---|
+| ⌘N | New Scan… |
+| ⇧⌘S | Scan Startup Disk |
+| ⌘R | Rescan |
+| ⌘. | Stop Scan |
+| ⇧⌘H | Home |
+| ⌘[ / ⌘] | Back / Forward |
+| ⌘↑ | Enclosing Folder |
+| ⌘↓ | Zoom In |
+| ⇧⌘↑ | Show Whole Scan |
+| Space | Quick Look |
+| ⌘O | Open |
+| ⇧⌘R | Show in Finder |
+| ⌥⌘C | Copy Path |
+| ⌥⌘R | Rescan This Folder |
+| ⌘⌫ | Move to Trash… |
+| Escape | Clear the selection |
+| ⌘, | Settings… |
+
+## The command line
+
+From the project folder, `diskmap` (or `dmap`) does the same scans in Terminal:
+
+```bash
+diskmap scan                      # the startup disk, largest items first
+diskmap scan ~/Library --depth 2  # a folder, two levels deep
+diskmap scan / --denied           # also list the folders that couldn't be read
+diskmap scan / --admin            # scan as an administrator (asks for the password)
+diskmap top -n 30                 # the 30 largest files, from the saved scan
+diskmap top --folders             # folders holding the most in their own files
+diskmap volumes                   # connected disks, used and free
+diskmap access                    # does Terminal have Full Disk Access?
+diskmap gui                       # open the app
+```
+
+Scans from the command line are saved too, so they appear in the app's Recent Scans. In Terminal,
+Full Disk Access is the Terminal app's, not DiskMap's.
+
+## Where things are kept
+
+Everything DiskMap keeps is in `~/Library/Application Support/DiskMap/`:
+
+- `scans/` holds one saved scan per disk or folder. A whole Macintosh HD is about 25 MB.
+- `settings.json` holds the ignore list.
+- `diskmap.log` is a log for troubleshooting.
+
+Deleting that folder resets DiskMap. It doesn't affect anything you scanned.
+
+## Troubleshooting / FAQ
+
+**Why does DiskMap's total differ from Finder's "Used"?** Finder's figure includes everything on
+the disk: snapshots, purgeable space, the system volume, and anything DiskMap couldn't read.
+DiskMap shows its total and the difference (Not Scanned) separately, and explains the difference
+in the Not Scanned panel.
+
+**I turned on Full Disk Access but the banner still says Standard.** Quit DiskMap completely (⌘Q)
+and open it again: macOS only applies the change to a fresh start. If you've rebuilt DiskMap since
+turning it on, macOS may treat the new copy as a different app. Turn it off and on again.
+
+**Rescan as Administrator didn't do anything.** If you cancel the password prompt, the scan doesn't
+start, and the map stays as it was.
+
+**A folder I deleted in Finder is still on the map.** The map is a saved scan. Use **Rescan This
+Folder** (⌥⌘R) on its parent, or **Rescan** (⌘R) for the whole scan.
+
+**The map looks empty or all one colour.** You may be zoomed into a folder with one big item in
+it. Use **⇧⌘↑** to see the whole scan.

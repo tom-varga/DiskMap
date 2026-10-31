@@ -75,3 +75,13 @@ def test_scan_worker_writes_a_readable_result(sample: Path, tmp_path: Path):
 def test_volumes_and_access():
     assert "/" in run("volumes")
     assert run("access").startswith("Full Disk Access: ")
+
+
+def test_more_found_than_the_volume_uses(sample: Path, monkeypatch):
+    from diskmap.scan import volumes
+
+    vol = volumes.Volume("/x", "Fake", "apfs", "/dev/x", 10**9, 10**8, 1000, 0)
+    monkeypatch.setattr(volumes, "scanned_volume", lambda real: vol)
+    out = run("scan", str(sample), "--no-save")
+    assert "The Fake volume uses 1.0 KB: the scan counts" in out
+    assert "share space on the disk" in out

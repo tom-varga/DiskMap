@@ -6,7 +6,7 @@ and file uses.
 **Status:** the app works end to end: a home page with your disks and recent scans, fast scans
 with progress, and a map you can hover, zoom and act on (Quick Look, Show in Finder, Move to
 Trash), Free Space and Not Scanned blocks that explain what couldn't be seen, and an ignore
-list. Still to do: packaging polish and the docs; see [the plan](docs/PLAN.md).
+list. v1 is complete; see [the plan](docs/PLAN.md) for the acceptance results.
 
 - **Fast:** a whole Macintosh HD (2.9 million entries) scans in about 12 seconds, reading folders
   with macOS's bulk directory call from 8 threads.
@@ -15,7 +15,8 @@ list. Still to do: packaging polish and the docs; see [the plan](docs/PLAN.md).
 - **Can see more:** with Full Disk Access, or with an admin scan as root.
 - **Never changes your files.**
 
-📖 [Plan](docs/PLAN.md) · 🛠 [Developer Guide](docs/DEVELOPER_GUIDE.md)
+📖 [User Guide](docs/USER_GUIDE.md) · 🛠 [Developer Guide](docs/DEVELOPER_GUIDE.md) ·
+📐 [Plan](docs/PLAN.md)
 
 ## Requirements
 
@@ -45,5 +46,6 @@ diskmap access                    # does this process have Full Disk Access?
 make help    # all targets
 make ci      # lint + format check + mypy + tests
 make app     # build dist/DiskMap.app
+make dmg     # package it as dist/DiskMap.dmg
 make cert    # once per Mac: the signing identity that keeps Full Disk Access across rebuilds
 ```

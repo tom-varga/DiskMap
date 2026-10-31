@@ -83,10 +83,17 @@ def _summary(tree: Tree, logical: bool) -> None:
     )
     vol = volumes.scanned_volume(tree.real_root)
     if vol is not None and not logical:
-        unseen = max(0, vol.used - root.size)
-        click.echo(
-            f"The {vol.name} volume uses {fmt_size(vol.used)}, so {fmt_size(unseen)} wasn't seen."
-        )
+        if root.size > vol.used:
+            click.echo(
+                f"The {vol.name} volume uses {fmt_size(vol.used)}: the scan counts "
+                f"{fmt_size(root.size - vol.used)} more, because some files share space on the "
+                "disk (APFS clones, such as copies made in Finder) and each copy counts in full."
+            )
+        else:
+            click.echo(
+                f"The {vol.name} volume uses {fmt_size(vol.used)}, so "
+                f"{fmt_size(vol.used - root.size)} wasn't seen."
+            )
     denied = tree.denied()
     if denied:
         reasons = Counter(access.why_denied(d.error) for d in denied)

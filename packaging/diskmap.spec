@@ -29,6 +29,10 @@ a = Analysis(
     pathex=[str(PROJECT_ROOT / "src")],
     binaries=[],
     datas=[
+        # Bundled so Help > DiskMap Help can show it without a network
+        # connection or the source repo; gui/help_viewer.py reads it back
+        # from sys._MEIPASS at the published "docs/" path.
+        (str(PROJECT_ROOT / "docs" / "USER_GUIDE.md"), "docs"),
         # Without this, the frozen app's own importlib.metadata.version()
         # lookup (see diskmap/__init__.py) finds nothing and falls back to
         # "0.0.0+unknown" - PyInstaller doesn't carry a package's dist-info

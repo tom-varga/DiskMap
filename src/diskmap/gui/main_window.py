@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import __version__ as APP_VERSION
 from .. import finder
 from ..layout import ignore
 from ..layout import treemap as tm
@@ -108,6 +109,7 @@ class MainWindow(QMainWindow):
         self.settings = Settings.load()
         self._space: unseen.Space | None = None
         self._dialog: QDialog | None = None
+        self._help: QDialog | None = None
 
         self.map = MapView()
         self.map.topChanged.connect(self._show_location)
@@ -211,6 +213,11 @@ class MainWindow(QMainWindow):
         self.act_settings = a("Settings…", QKeySequence.StandardKey.Preferences, self.show_settings)
         self.act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)
         self._menu("&View", [self.act_logical, self.act_hide_ignored, None, self.act_unseen, None, self.act_settings])  # fmt: skip
+
+        self.act_help = a("DiskMap Help", QKeySequence.StandardKey.HelpContents, self.show_help)
+        self.act_about = a("About DiskMap", None, self.show_about)
+        self.act_about.setMenuRole(QAction.MenuRole.AboutRole)
+        self._menu("&Help", [self.act_help, self.act_about])
         self._update_actions()
 
     def _menu(self, name: str, actions: list[QAction | None]) -> QMenu:
@@ -682,6 +689,22 @@ class MainWindow(QMainWindow):
         self._dialog = dialog
         dialog.open()
 
+    def show_help(self) -> None:
+        """Help ▸ DiskMap Help: the User Guide, in a window beside the map."""
+        from .help_viewer import show_user_guide
+
+        self._help = show_user_guide(self)
+
+    def show_about(self) -> None:
+        """DiskMap ▸ About DiskMap."""
+        QMessageBox.about(
+            self,
+            "About DiskMap",
+            f"<b>DiskMap</b> {APP_VERSION}<br><br>See where disk space goes, as a zoomable map "
+            "of nested blocks.<br><br>DiskMap never changes your files. Its only change is "
+            "Move to Trash, after asking.",
+        )
+
     # What's shown around the map
 
     def _show_location(self, d: Dir | None) -> None:
@@ -727,8 +750,10 @@ class MainWindow(QMainWindow):
             fmt_count(tree.root.count, "file"),
         ]
         vol = volumes.scanned_volume(tree.real_root)
-        if vol is not None:
-            parts.append(f"{fmt_size(max(0, vol.used - tree.root.size))} not seen")
+        if vol is not None and tree.root.size > vol.used:
+            parts.append(f"{fmt_size(tree.root.size - vol.used)} counted more than once (clones)")
+        elif vol is not None:
+            parts.append(f"{fmt_size(vol.used - tree.root.size)} not seen")
         denied = sum(1 for d in tree.dirs() if d.error)
         if denied:
             parts.append(f"{fmt_count(denied, 'folder')} couldn't be read")

@@ -21,6 +21,7 @@ src/diskmap/
     progress.py     ProgressPage: a running scan's counts, folder and Stop button
     unseen_dialog.py  the Not Scanned panel
     preferences.py  the Settings window (ignore list)
+    help_viewer.py  Help ▸ DiskMap Help: USER_GUIDE.md with working heading anchors (from MediaRater)
     map_view.py     MapView: lays out and paints the map; hover, selection, tooltips, clicks
     items.py        Item: what a block stands for, and its tooltip and status text
     colours.py      one hue per top-level folder, shaded by depth
@@ -173,6 +174,9 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 
 - **`make app`** runs PyInstaller, then re-signs the bundle with "DiskMap Local Signing" if
   `make cert` has created it. Otherwise the bundle stays signed ad hoc.
+- **The spec bundles `docs/USER_GUIDE.md`.** In the app it's found at `sys._MEIPASS/docs`, a link
+  to `Contents/Resources/docs`.
+- **`make dmg`** stages the app with an `/Applications` link and runs `hdiutil create`.
 - **`app_entry.py`** sends `scan-worker` to the CLI. An admin scan in the packaged app runs the
   app's own executable as root with that argument.
 - **Check a build** by running `dist/DiskMap.app/Contents/MacOS/DiskMap` directly, so its output
@@ -200,6 +204,12 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   skips those special folders, in case `/` is ever scanned directly.
 - **`marshal.load` on a `ZstdFile` makes many small reads,** which made loading 3× slower than
   `marshal.loads` on a block. Chunks are therefore length-prefixed and read whole.
+- **APFS clones share blocks, but every copy reports its full allocated size.** On a drive full of
+  clones, the scan's total can exceed what the volume uses (Extreme Pro: 688.9 GB found, 555.8 GB
+  used). `du` does the same. The reports say so rather than showing negative "not seen" space.
+  `ATTR_CMNEXT_CLONEID` and `ATTR_CMNEXT_CLONE_REFCNT`, requested in the fork-attribute slot with
+  `FSOPT_ATTR_CMN_EXTENDED`, identify the copies. On a fully shared clone,
+  `ATTR_CMNEXT_PRIVATESIZE` comes back 0.
 - **`os.scandir` stops scaling at about 4 threads** because of the GIL. The bulk reader does more
   per system call, with less Python work per entry, and keeps scaling to 8.
 
