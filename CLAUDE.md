@@ -1,0 +1,17 @@
+# DiskMap: notes for Claude
+
+A macOS app that shows disk usage as a zoomable map of nested blocks.
+`docs/PLAN.md` is the plan and its status; `docs/DEVELOPER_GUIDE.md` has "Things learned the hard
+way", which saves real time.
+
+- **Never modify the user's files.** The only change the app may ever make is Move to Trash, after a
+  confirmation. Scans are saved in `~/Library/Application Support/DiskMap/` (`$DISKMAP_SUPPORT_DIR`
+  overrides it; the tests set it).
+- `scan/` must stay Qt-free. The GUI and the CLI share it.
+- Scanning `/` reads `/System/Volumes/Data` and shows it as `/` (`volumes.scan_target`). Use
+  `Tree.real_path()` for anything that touches the disk, and `Dir.path()` for what's shown.
+- Struct layouts for `getattrlistbulk`/`getattrlist` were checked against raw buffers, not taken
+  from the man page. Re-check against `lstat` if you change the requested attributes.
+- Run `make ci` before calling anything done.
+- Don't run `make cert` or `diskmap scan --admin` yourself: one changes keychain trust settings and
+  the other needs the user's password. Ask the user to run them.

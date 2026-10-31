@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    # macOS, not Ubuntu: the scanner calls getattrlistbulk(), a macOS-only
+    # system call, and the mount-boundary test attaches a disk image with hdiutil.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # hatch-vcs derives the version from `git describe --tags`; a
+          # shallow checkout has no tag history to describe from.
+          fetch-depth: 0
+
+      - name: Install uv
+        # Pinned exactly: setup-uv publishes no floating major tag.
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check src tests
+
+      - name: Formatting
+        run: uv run ruff format --check src tests
+
+      - name: Types
+        run: uv run mypy
+
+      - name: Tests
+        run: uv run pytest

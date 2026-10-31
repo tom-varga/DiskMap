@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# PyInstaller output (see `make app`)
+build/
+dist/
+
+.env

@@ -1,0 +1,82 @@
+[project]
+name = "diskmap"
+# Derived from git tags by hatch-vcs (see [tool.hatch.version]), so the most
+# recent `git tag -a vX.Y.Z` is the one source of truth for `diskmap --version`.
+dynamic = ["version"]
+description = "See where disk space goes, as a zoomable map of nested blocks"
+requires-python = ">=3.14"
+dependencies = [
+    "click>=8.1.7",
+]
+
+[project.scripts]
+diskmap = "diskmap.cli:main"
+dmap = "diskmap.cli:main"
+
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/diskmap"]
+
+[tool.hatch.version]
+source = "vcs"
+# Until the first `git tag -a v0.1.0`, there is no tag to describe from.
+fallback-version = "0.0.0"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    # ruff covers linting AND formatting, replacing black + isort + flake8.
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pre-commit>=3.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["mount: attaches a small disk image with hdiutil"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+# Deliberately one below requires-python. At py314 the formatter applies
+# PEP 758 and rewrites `except (A, B):` as `except A, B:` -- valid 3.14, but
+# indistinguishable at a glance from the Python 2 syntax it resembles.
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "I",    # isort (import ordering)
+    "B",    # flake8-bugbear: likely bugs
+    "UP",   # pyupgrade: modern syntax
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "D",    # pydocstyle: docstrings on public modules, classes and functions
+]
+ignore = [
+    "E501",  # line length is handled by the formatter
+    "D107",  # __init__ is documented in the class docstring instead
+    "D105",  # magic methods are self-describing
+    "D417",  # Args sections list only the parameters that need explaining
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011", "D"]
+"spikes/*" = ["D", "E", "B", "SIM", "UP", "C4", "I"]
+
+[tool.mypy]
+python_version = "3.14"
+files = ["src/diskmap"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+no_implicit_optional = true
+check_untyped_defs = true
