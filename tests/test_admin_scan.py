@@ -61,7 +61,7 @@ def test_worker_writes_progress(sample: Path, tmp_path: Path):
 def window(qtbot, sample: Path) -> MainWindow:
     w = MainWindow()
     qtbot.addWidget(w)
-    w.resize(1000, 700)
+    w.resize(1500, 700)  # wide enough for the bar's full labels
     w.show()
     w.open_path(str(sample))
     qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)

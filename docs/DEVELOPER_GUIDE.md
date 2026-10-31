@@ -29,7 +29,8 @@ src/diskmap/
     items.py        Item: what a block stands for; describe() gives its hover card, status text
     hover_card.py   HoverCard: the card beside the mouse, with folder and file icons
     find.py         SearchField and Finder: runs a search in slices on the GUI thread
-    action_button.py  ActionButton: a native push button that stands for a QAction
+    action_button.py  ActionButton: a native push button that stands for a QAction; short labels
+    elided_label.py ElidedLabel: one line that ends in "…" instead of widening the window
     list_panel.py   ListPanel beside the map: the Largest and Kinds tabs (later Changes, Duplicates)
     slices.py       Sliced: runs long work a slice at a time on the GUI thread
     quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
@@ -261,6 +262,19 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 - **Python's garbage collector is paused while a job runs.** It runs on whichever thread
   allocates; on the worker thread it could traverse a Qt object the GUI thread was deleting, and
   crash in `SbkObject_tp_traverse`. `JobRunner` turns it back on in `_job_finished`.
+- **Keeping the window narrow:** a widget's minimum width becomes the window's, so one long label
+  can stop the window shrinking (it was 1,172 points, and grew with deep paths).
+  - **The bar** (`_fit_bar`) has an `Ignored` size policy and an explicit minimum: its layout's
+    minimum with every button's short label (the action's `shortText` property). It asks the
+    layout rather than adding widths up, because macOS's spacing and button padding are larger
+    than they look. Short labels are used when the full ones would leave the path less than
+    `CRUMB_ROOM`.
+  - **The path** (`_render_crumb`) leaves out folders below the top until it fits, keeping the
+    top, the parent and the folder; its links keep their indexes into `ancestors()`.
+  - **The status line** is an `ElidedLabel`; **the home page** puts its tiles in one column
+    below `TWO_COLUMNS`, and its banner text wraps from 200 points.
+  - **A `QStackedWidget` is as wide as its widest page,** shown or not: the home page alone kept
+    the map's window over 1,000 points.
 - **`QAction.triggered` passes `checked`** (False) to its slot. A slot with a default argument,
   such as `find_next(step=1)`, gets `step=False` and does nothing. Connect through a `lambda`.
 - **Searching names:** each folder's file names are one NUL-joined string, so one regular

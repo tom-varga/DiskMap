@@ -110,7 +110,7 @@ def test_kind_highlight(tree: Tree):
 def window(qtbot, tree: Tree, sample: Path) -> MainWindow:
     w = MainWindow()
     qtbot.addWidget(w)
-    w.resize(1100, 700)
+    w.resize(1500, 700)  # wide enough for the bar's full labels
     w.show()
     w.open_path(str(sample))
     qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)

@@ -6,7 +6,7 @@ import os
 import time
 
 from PySide6.QtCore import QFileInfo, QSize, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileIconProvider,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -95,6 +96,11 @@ class LocationTile(QFrame):
             self.clicked.emit(self.path)
 
 
+#: The page's width at which the location tiles go into two columns: two tiles, the Recent Scans
+#: list at its narrowest, and the margins and gaps between.
+TWO_COLUMNS = 900
+
+
 class HomePage(QWidget):
     """What DiskMap opens to."""
 
@@ -116,6 +122,9 @@ class HomePage(QWidget):
         self.banner.setObjectName("banner")
         self.banner_text = QLabel()
         self.banner_text.setWordWrap(True)
+        # A wrapping label still asks for a wide minimum; let it wrap into what room there is.
+        self.banner_text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.banner_text.setMinimumWidth(200)
         self.banner_text.setTextFormat(Qt.TextFormat.RichText)
         self.fda_button = QPushButton("Turn On Full Disk Access…")
         self.fda_button.clicked.connect(access.open_full_disk_access_settings)
@@ -135,6 +144,7 @@ class HomePage(QWidget):
         self.locations.setSpacing(10)
         self.locations.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.tiles: list[LocationTile] = []
+        self._columns = 0
         left = QVBoxLayout()
         left.addWidget(_heading("Locations"))
         left.addLayout(self.locations)
@@ -170,7 +180,8 @@ class HomePage(QWidget):
         right.addLayout(buttons)
         right_box = QWidget()
         right_box.setLayout(right)
-        right_box.setFixedWidth(420)
+        right_box.setMinimumWidth(300)  # narrower in a narrow window
+        right_box.setMaximumWidth(420)
 
         body = QHBoxLayout()
         body.addLayout(left, 1)
@@ -207,13 +218,30 @@ class HomePage(QWidget):
             entries.append((v.mount_point, v.name, detail, used))
         home = os.path.expanduser("~")
         entries.append((home, "Home folder", home, None))
-        for i, (path, name, detail, used) in enumerate(entries):
+        for path, name, detail, used in entries:
             saved = by_root.get(volumes.scan_target(path)[0])
             last = f"Scanned {when(saved.scanned_at)}" if saved else "Not scanned yet"
             tile = LocationTile(path, name, detail, used, last)
             tile.clicked.connect(self.openRequested)
-            self.locations.addWidget(tile, i // 2, i % 2)
             self.tiles.append(tile)
+        self._columns = 0
+        self._place_tiles()
+
+    def _place_tiles(self) -> None:
+        """Lay the tiles out in two columns, or one when the window is too narrow for two."""
+        columns = 2 if self.width() >= TWO_COLUMNS else 1
+        if columns == self._columns:
+            return
+        self._columns = columns
+        for tile in self.tiles:
+            self.locations.removeWidget(tile)
+        for i, tile in enumerate(self.tiles):
+            self.locations.addWidget(tile, i // columns, i % columns)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Change between one and two columns of tiles to suit the width."""
+        super().resizeEvent(event)
+        self._place_tiles()
 
     def _fill_recents(self, saved: list[store.Saved]) -> None:
         self.recents.clear()

@@ -27,7 +27,8 @@ class SearchField(QLineEdit):
         super().__init__(parent)
         self.setPlaceholderText("Search names (⌘F)")
         self.setClearButtonEnabled(True)
-        self.setFixedWidth(220)
+        self.setMinimumWidth(110)  # narrower in a narrow window
+        self.setMaximumWidth(220)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Escape clears the search."""

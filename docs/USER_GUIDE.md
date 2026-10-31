@@ -109,7 +109,10 @@ wasn't seen, and how many folders couldn't be read.
 - **Click** to select a block (blue outline). **Escape** clears the selection.
 - **Double-click a folder's title strip** to zoom into that folder. Double-click a file to zoom
   into the folder holding it.
-- **The path above the map** shows where you are. Click any folder in it to go back there.
+- **The path above the map** shows where you are. Click any folder in it to go back there. In a
+  narrow window it leaves out folders in the middle ("Macintosh HD › … › Movies › TV"); point at
+  it to see the whole path. The buttons above the map also take shorter labels, such as "Admin
+  Rescan", so the window can be made as narrow as about 820 points.
 - **‹ ›** (⌘[ and ⌘]) go back and forward, like a web browser.
 - **⌘↑** goes to the enclosing folder, **⌘↓** zooms into the selected folder, and **⇧⌘↑** shows
   the whole scan again.

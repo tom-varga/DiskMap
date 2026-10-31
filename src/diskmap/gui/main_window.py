@@ -8,8 +8,16 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QPoint, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QGuiApplication, QKeySequence
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, Qt, QTimer
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QCloseEvent,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QKeySequence,
+)
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -19,6 +27,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -35,7 +44,8 @@ from ..scan import access, store, unseen, volumes, walker
 from ..scan.tree import Dir, Tree, join
 from ..settings import Settings
 from ..units import fmt_count, fmt_size
-from .action_button import ActionButton
+from .action_button import ActionButton, set_short_text
+from .elided_label import ElidedLabel
 from .find import Finder, SearchField
 from .home import HomePage
 from .items import (
@@ -59,6 +69,8 @@ from .unseen_dialog import UnseenDialog
 
 log = logging.getLogger("diskmap.gui")
 
+#: Room the bar keeps for the path above the map before its buttons take their short labels.
+CRUMB_ROOM = 300
 #: The list panel's width the first time it's shown, at most.
 LIST_WIDTH = 520
 WAITING_FOR_PASSWORD = "Waiting for an administrator's password…"
@@ -108,6 +120,12 @@ def _save_job(ctx: JobContext, tree: Tree) -> None:
 def _tree_key(tree: Tree | None) -> tuple[int, int, int] | None:
     """Return something that changes when ``tree`` is replaced or changed (a file trashed)."""
     return (id(tree), tree.root.size, tree.root.count) if tree is not None else None
+
+
+def _bold(font: QFont) -> QFont:
+    bold = QFont(font)
+    bold.setBold(True)
+    return bold
 
 
 def ancestors(d: Dir) -> list[Dir]:
@@ -168,8 +186,20 @@ class MainWindow(QMainWindow):
         self.crumb.setTextFormat(Qt.TextFormat.RichText)
         self.crumb.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
         self.crumb.linkActivated.connect(self._on_crumb)
-        bar = QHBoxLayout()
+        # The path gets what room the bar has left, shortened to fit (see _render_crumb), rather
+        # than setting the window's minimum width.
+        self.crumb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.crumb.setMinimumWidth(60)
+        self.bar = QWidget()
+        self.bar.installEventFilter(self)  # to fit the bar to its width (see _fit_bar)
+        # Its minimum width comes from _fit_bar (the short labels), not from the labels showing,
+        # or the window could never get narrow enough for the short ones.
+        self.bar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        bar = self._bar_layout = QHBoxLayout(self.bar)
         bar.setContentsMargins(8, 6, 10, 6)
+        # macOS draws push buttons inside a margin of their own, so the style's usual spacing
+        # leaves wide gaps between them.
+        bar.setSpacing(2)
         bar.addWidget(self.home_button)
         bar.addSpacing(4)
         bar.addWidget(self.back_button)
@@ -203,7 +233,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(self.map_page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addLayout(bar)
+        layout.addWidget(self.bar)
         self.panel = ListPanel()
         self.panel.fileChosen.connect(self._list_chosen)
         self.panel.fileHovered.connect(self._list_hovered)
@@ -236,7 +266,7 @@ class MainWindow(QMainWindow):
             self.pages.addWidget(page)
         self.setCentralWidget(self.pages)
 
-        self.info = QLabel()
+        self.info = ElidedLabel()
         self.statusBar().addWidget(self.info, 1)
         self.fda_label = QLabel()
         self.fda_button = QPushButton("Open Full Disk Access Settings…")
@@ -264,6 +294,8 @@ class MainWindow(QMainWindow):
         self.locked_button.setDefaultAction(self.act_admin_locked)
         self.list_button.setDefaultAction(self.act_show_list)
         self.kind_button.setDefaultAction(self.act_colour_toggle)
+        set_short_text(self.act_admin, "Admin Rescan")
+        set_short_text(self.act_colour_toggle, "By Kind")
         # Tooltips go on the actions: a button takes its action's tooltip again whenever the
         # action changes (checked, or new text), dropping one set on the button.
         self.act_show_list.setToolTip(
@@ -418,9 +450,11 @@ class MainWindow(QMainWindow):
             act.setEnabled(on)
         self.locked_button.setVisible(have and bool(self._locked))
         n = len(self._locked)
+        set_short_text(self.act_admin_locked, f"Scan {n:,} Locked" if n else "Scan Locked")
         self.act_admin_locked.setText(
             f"Scan {fmt_count(n, 'Locked Folder')} as Administrator…" if n else LOCKED_TEXT
         )
+        self._fit_bar()  # the labels or the buttons shown may have changed
         item = self.map.selected if self.tree is not None and on_map else None
         single = item is not None and item.is_single
         # The scan's own top folder can't be trashed from inside its map.
@@ -732,6 +766,44 @@ class MainWindow(QMainWindow):
         target = self._zoom_target(item)
         if target is not None:
             self.zoom_to(target)
+
+    # Fitting the bar above the map to the window's width
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Fit the bar when it's resized."""
+        if watched is self.bar and event.type() == QEvent.Type.Resize:
+            self._fit_bar()
+        return super().eventFilter(watched, event)
+
+    def _bar_buttons(self) -> list[ActionButton]:
+        buttons = [self.home_button, self.back_button, self.forward_button, self.rescan_button]
+        buttons += [self.locked_button] if not self.locked_button.isHidden() else []
+        return [*buttons, self.admin_button, self.kind_button, self.list_button]
+
+    def _fit_bar(self) -> None:
+        """Use the buttons' short labels when the full ones leave too little room for the path.
+
+        The bar's minimum width is what it needs with the short labels, so the window can get that
+        narrow. Both widths are asked of the layout itself, which knows the style's spacing.
+        """
+        buttons = self._bar_buttons()
+        layout = self._bar_layout
+
+        def needs(compact: bool) -> int:
+            for b in buttons:
+                b.set_compact(compact)
+            layout.invalidate()
+            return layout.minimumSize().width()
+
+        least = needs(True)
+        # With full labels, the path and the search field also get their full room.
+        full = needs(False) + CRUMB_ROOM - self.crumb.minimumWidth()
+        full += self.search.maximumWidth() - self.search.minimumWidth()
+        self.bar.setMinimumWidth(least)
+        compact = self.bar.width() < full
+        for b in buttons:
+            b.set_compact(compact)
+        self._render_crumb()
 
     def _on_crumb(self, link: str) -> None:
         top = self.map.top
@@ -1219,17 +1291,51 @@ class MainWindow(QMainWindow):
             self.crumb.setText("")
             return
         chain = ancestors(d)
-        links = [
-            f"<a href='{i}' style='text-decoration:none'>"
-            f"{html.escape(self.root_name if i == 0 else c.name)}</a>"
-            for i, c in enumerate(chain[:-1])
-        ]
-        here = html.escape(self.root_name if len(chain) == 1 else d.name)
-        size = d.logical_size if self.map.logical else d.size
-        self.crumb.setText(
-            "  ›  ".join([*links, f"<b>{here}</b>"]) + f"&nbsp;&nbsp;&nbsp;({fmt_size(size)})"
-        )
+        self._render_crumb()
         self.setWindowTitle(f"DiskMap — {self.root_name if len(chain) == 1 else d.name}")
+
+    def _render_crumb(self) -> None:
+        """Show the path to the folder on the map, leaving out middle folders if it's too long.
+
+        The folders shown stay clickable; "…" stands for the ones left out.
+        """
+        d = self.map.top
+        if d is None:
+            self.crumb.setText("")
+            return
+        chain = ancestors(d)
+        names = [self.root_name if i == 0 else c.name for i, c in enumerate(chain)]
+        size = f"({fmt_size(d.logical_size if self.map.logical else d.size)})"
+        room = self.crumb.contentsRect().width()
+        plain, bold = self.crumb.fontMetrics(), QFontMetrics(_bold(self.crumb.font()))
+        sep = "  ›  "
+
+        def width(shown: list[int | None]) -> int:
+            text = sep.join("…" if i is None else names[i] for i in shown[:-1])
+            last = shown[-1]
+            here = bold.horizontalAdvance(names[last] if last is not None else "")
+            rest = plain.horizontalAdvance(text + sep if len(shown) > 1 else "")
+            return rest + here + plain.horizontalAdvance("   " + size)
+
+        # Leave out folders from just below the top, keeping the top, the parent and the folder.
+        shown: list[int | None] = list(range(len(chain)))
+        gone = 0
+        while width(shown) > room and len(chain) - gone > 3:
+            gone += 1
+            shown = [0, None, *range(1 + gone, len(chain))]
+        if width(shown) > room and len(chain) > 2:
+            shown = [None, len(chain) - 1]  # the folder alone
+        parts = []
+        for i in shown[:-1]:
+            if i is None:
+                parts.append("…")
+            else:
+                parts.append(
+                    f"<a href='{i}' style='text-decoration:none'>{html.escape(names[i])}</a>"
+                )
+        here = html.escape(names[len(chain) - 1])
+        self.crumb.setText(sep.join([*parts, f"<b>{here}</b>"]) + f"&nbsp;&nbsp;&nbsp;{size}")
+        self.crumb.setToolTip(d.path() if None in shown else "")
 
     def _show_item(self, item: Item | None) -> None:
         if item is None:
