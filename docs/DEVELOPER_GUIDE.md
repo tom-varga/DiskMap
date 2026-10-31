@@ -8,7 +8,7 @@ still to come.
 ```
 src/diskmap/
   cli.py            Click: gui / scan / top / volumes / access, and the hidden scan-worker
-  finder.py         Show in Finder, Open, Quick Look, Move to Trash (the only change ever made)
+  finder.py         Show in Finder, Open, Move to Trash (the only change ever made)
   settings.py       Settings: the ignore list, as JSON in Application Support
   units.py          size and count formatting
   layout/
@@ -23,7 +23,9 @@ src/diskmap/
     preferences.py  the Settings window (ignore list)
     help_viewer.py  Help ▸ DiskMap Help: USER_GUIDE.md with working heading anchors (from MediaRater)
     map_view.py     MapView: lays out and paints the map; hover, selection, tooltips, clicks
-    items.py        Item: what a block stands for, and its tooltip and status text
+    items.py        Item: what a block stands for; describe() gives its hover card, status text
+    hover_card.py   HoverCard: the card beside the mouse, with folder and file icons
+    quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
     colours.py      one hue per top-level folder, shaded by depth
     jobs.py         JobRunner (single-slot, from MediaRater)
   scan/             pure Python, no Qt
@@ -114,8 +116,9 @@ Qt.
   - A folder narrower than 4 px either way isn't divided further.
   - Items that would come out under 4×4 px are merged into one hatched "small items" block.
   The whole disk at window size comes to about 4,300 blocks.
-- **Colours:** each top-level folder of the scan gets a hue (largest first: green, teal, blue,
-  purple…). Everything inside it keeps that hue, even when zoomed in.
+- **Colours:** each folder directly inside the one shown gets a hue, largest first: green, teal,
+  blue, purple… Everything inside it shares that hue. `MapView._regroup` renumbers the groups
+  whenever the shown folder changes, so a zoomed-in folder's subfolders are told apart.
 - **Painting:** `MapView` lays out and paints into a pixmap at the screen's pixel ratio. The pixmap
   is redrawn only when the folder, the tree or the size changes. Resizes wait 60 ms for the size to
   settle, and the old drawing shows meanwhile.
@@ -163,6 +166,14 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 - **`MapView` reports, and `MainWindow` decides.** The view emits `hoverChanged`,
   `selectionChanged`, `activated` (double-click) and `contextRequested`, each with an `Item`. The
   window owns navigation, menus and every change to the tree.
+- **The hover card replaces Qt's tooltip,** which waits 700 ms after the mouse stops
+  (`SH_ToolTip_WakeUpDelay`) and wraps long lines.
+  - The first card appears 120 ms after the mouse reaches a block. While it's showing, it updates
+    and follows the mouse with no delay.
+  - Clicking, a key, leaving the map, a relayout, or the app going to the background hides it.
+  - Values never wrap. A path wider than the screen is shortened in the middle.
+  - Folder icons are drawn in the folder's map colour. File icons come from macOS
+    (`QFileIconProvider`), looked up once per extension.
 - **Outlines don't redraw the map.** Hover and selection outlines are painted over the cached
   pixmap. Only the old and new outline areas are updated.
 - **Selection survives a relayout.** It's remembered by `Item.key()` (kind, folder, index), and
@@ -182,7 +193,8 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 ## Packaging
 
 - **`make app`** runs PyInstaller, then re-signs the bundle with "DiskMap Local Signing" if
-  `make cert` has created it. Otherwise the bundle stays signed ad hoc.
+  `make cert` has created it. It unlocks the signing keychain with its saved password first, so
+  nothing asks. Otherwise the bundle stays signed ad hoc.
 - **The spec bundles `docs/USER_GUIDE.md`.** In the app it's found at `sys._MEIPASS/docs`, a link
   to `Contents/Resources/docs`.
 - **`make dmg`** stages the app with an `/Applications` link and runs `hdiutil create`.
@@ -221,8 +233,16 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   - **A clone that's changed gets a new clone ID,** and leaves its group. Grouping by clone ID
     therefore never undercounts.
   - **Cost:** none measurable.
-- **`os.scandir` stops scaling at about 4 threads**- **`os.scandir` stops scaling at about 4 threads** because of the GIL. The bulk reader does more
+- **`os.scandir` stops scaling at about 4 threads** because of the GIL. The bulk reader does more
   per system call, with less Python work per entry, and keeps scaling to 8.
+- **`qlmanage -p` crashes on every movie on macOS 27,** with an exception in AVKit
+  (`setHighlightedTimeRanges:`). It's a debugging tool, not what Finder uses. DiskMap instead
+  loads `QLPreviewPanel` from QuickLookUI with `NSBundle` (no extra PyObjC package) and gives it a
+  small data source. It previews the same movies without trouble.
+  - **Keeping the keyboard:** the panel is ordered front without becoming key, so Space still
+    reaches DiskMap.
+  - **It updates a moment later:** after `reloadData` or `orderOut:` it reports the old item and
+    `isVisible` for a short while. `QuickLook` therefore records whether it's open itself.
 
 ## Testing
 
@@ -231,6 +251,8 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 - Tests that look at the progress page patch `Scanner.run` to wait until it's stopped.
 - `QMouseEvent.pos()` is deprecated in PySide6; use `event.position()`. The suite passes with
   `-W error::DeprecationWarning`.
+- Hover tests wait for the map's first relayout (`_relayout`) to pass. Otherwise it fires
+  mid-test, clears the hover and cancels the card.
 - `QTest.mouseMove` doesn't reach widgets on the offscreen platform, so hover tests send a real
   `QMouseEvent` with `QApplication.sendEvent`. Clicks and double-clicks work through `QTest`.
 - Tests never use the real Trash: `finder.trash` is replaced by a function that deletes the test
@@ -240,16 +262,44 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 - `tests/helpers.oracle()` totals a tree with plain `lstat`, counting the way `du` does. Most
   scanner tests compare against it, for both readers and several thread counts.
 - `test_mount_points_are_not_entered` attaches an 8 MB APFS disk image with `hdiutil`.
-- The admin scan's AppleScript quoting is tested by undoing both levels of escaping. The root step
-  itself can't run in tests.
+- The admin scan's AppleScript quoting is tested by undoing both levels of escaping. Tests replace
+  `access.run_as_admin` with a plain `subprocess.run`, so the worker, its progress file and Stop
+  are all tested. Only the password prompt and root itself aren't.
 
 ## Access
 
 See "Seeing everything" in `docs/PLAN.md`.
 
-- **The admin scan** runs `python -B -m diskmap scan-worker` as root through
+- **The admin scan** (`access.AdminScan`) runs `python -B -m diskmap scan-worker` as root through
   `osascript … with administrator privileges`. `-B` stops root writing `.pyc` files into the
-  checkout. The worker saves to a private temporary folder and makes the file readable. The caller
-  loads it.
+  checkout.
+- **Scan Locked Folders** (`access.AdminFolderScan`) runs the same worker with `--folders
+  LIST.json`, which lists `[path on disk, path shown]` for each folder `access.locked()` picks:
+  those refused with `EACCES`. `EPERM` folders are left out, since root can't read them either.
+  - **One result per folder:** the worker scans them one after another and writes `0.dmscan`,
+    `1.dmscan` and so on. Its progress adds up across folders.
+  - **Merging:** `Tree.fill_in()` replaces each folder as Rescan Folder does, then merges the
+    clone groups once, so a group spread over several folders still has one owner.
+  - **Nesting can't happen:** a locked folder is always a leaf, since nothing in it was read.
+  - **Hard links can count twice** if they're shared between a locked folder and the rest of the
+    scan, as with Rescan Folder.
+- **The worker and the app share a private temporary folder,** removed when the scan ends:
+  - the result, which the app loads
+  - `progress.json`, which the worker rewrites every quarter second and the app reads for the
+    progress page
+  - `stop`: the app can't stop a root process itself, so Stop creates this file. The worker
+    checks for it before it starts (Stop pressed during the password prompt) and every quarter
+    second after.
+  Everything the worker writes is made readable (0644), whatever root's umask.
 - **`make cert`** creates the "DiskMap Local Signing" identity. It uses `/usr/bin/openssl`
   (LibreSSL), because `security import` rejects PKCS#12 files from OpenSSL 3.
+- **Signing from the login keychain asks for its password once per library,** about 100 times
+  for `--deep` on this app, and that password isn't always the Mac's login password. Pressing Deny
+  only brings up the next prompt. So `make cert` puts the key in a keychain of its own,
+  `~/Library/Application Support/DiskMap/Signing/signing.keychain-db`, with a generated password
+  saved beside it. Two details matter:
+  - **The key's partition list must name Apple's tools** (`set-key-partition-list -S
+    apple-tool:,apple:,codesign:`). `-T /usr/bin/codesign` alone still prompts.
+  - **The keychain needn't be in the search list, and the certificate needn't be trusted.**
+    `codesign --keychain` finds it, and the signature's requirement is `certificate leaf =
+    H"…"`, which stays the same across rebuilds. So `make cert` asks for no password at all.

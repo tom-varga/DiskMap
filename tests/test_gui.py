@@ -10,6 +10,7 @@ from diskmap.gui.main_window import MainWindow
 from diskmap.gui.map_view import MapView
 from diskmap.layout import treemap as tm
 from diskmap.scan import store, walker
+from helpers import write
 
 pytestmark = pytest.mark.gui
 
@@ -59,7 +60,8 @@ def test_message_replaces_the_map(qtbot, sample: Path):
     assert image.pixelColor(5, 5).rgb() != QColor(colours.FREE).rgb()
 
 
-def test_zooming_in_keeps_colours(qtbot, sample: Path):
+def test_zooming_in_colours_subfolders_apart(qtbot, sample: Path):
+    write(sample / "docs" / "second" / "x.bin", 50_000)
     tree = walker.scan(str(sample))
     view = MapView()
     qtbot.addWidget(view)
@@ -67,11 +69,15 @@ def test_zooming_in_keeps_colours(qtbot, sample: Path):
     view.set_tree(tree)
     docs = tree.find(str(sample / "docs"))
     whole = view.ensure_layout()
-    group = next(b.group for b in whole.walk() if b.dir is docs and b.kind == tm.FOLDER)
+    inside_docs = {b.group for b in whole.walk() if b.kind == tm.FOLDER and b.depth >= 2}
+    assert len(inside_docs) == 1  # at the top, docs' subfolders share docs' colour
     with qtbot.waitSignal(view.topChanged):
         view.set_top(docs)
     zoomed = view.ensure_layout()
-    assert zoomed.dir is docs and zoomed.group == group
+    assert zoomed.dir is docs
+    groups = {b.name: b.group for b in zoomed.children if b.kind == tm.FOLDER}
+    assert sorted(groups.values()) == [0, 1]  # deep and second: a colour each
+    assert groups["deep"] == 0  # the largest gets the first colour
 
 
 def test_first_open_scans_and_saves(qtbot, window: MainWindow, sample: Path):

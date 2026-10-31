@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import heapq
+import json
 import os
 import sys
 import threading
@@ -257,14 +259,99 @@ def access_cmd(open_settings: bool) -> None:
 
 
 @main.command(name="scan-worker", hidden=True)
-@click.argument("real_root")
-@click.option("--display-root", required=True)
-@click.option("--out", required=True, type=click.Path(dir_okay=False, path_type=Path))
+@click.argument("real_root", required=False)
+@click.option("--display-root")
+@click.option("--out", required=True, type=click.Path(path_type=Path))
+@click.option(
+    "--folders",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Scan the folders listed here instead, as JSON [[real, shown], ...].",
+)
+@click.option("--progress", type=click.Path(dir_okay=False, path_type=Path), help="Report here.")
+@click.option(
+    "--stop", type=click.Path(dir_okay=False, path_type=Path), help="Stop if this exists."
+)
 @THREADS
-def scan_worker(real_root: str, display_root: str, out: Path, threads: int) -> None:
-    """Scan REAL_ROOT and save the result to OUT. Run as root by `scan --admin`."""
-    tree = walker.scan(real_root, display_root=display_root, threads=threads)
-    store.save(tree, out)
-    # The file is created by root inside the user's private temporary folder; make sure the user
-    # can read it back whatever root's umask is.
-    out.chmod(0o644)
+def scan_worker(
+    real_root: str | None,
+    display_root: str | None,
+    out: Path,
+    folders: Path | None,
+    progress: Path | None,
+    stop: Path | None,
+    threads: int,
+) -> None:
+    """Scan REAL_ROOT and save the result to OUT. Run as root by admin scans.
+
+    With --folders, scan each folder listed instead, one after another, and save each result in
+    the folder OUT as 0.dmscan, 1.dmscan and so on. Folders not reached before a stop get no file.
+
+    Every quarter second it writes its progress so far to PROGRESS, and stops if STOP exists.
+    """
+    if folders is not None:
+        listed = json.loads(folders.read_text())
+        jobs = [(real, shown, out / f"{i}{store.SUFFIX}") for i, (real, shown) in enumerate(listed)]
+    elif real_root is not None and display_root is not None:
+        jobs = [(real_root, display_root, out)]
+    else:
+        raise click.UsageError("Give REAL_ROOT and --display-root, or --folders.")
+
+    lock = threading.Lock()
+    scanner: walker.Scanner | None = None
+    done = walker.Progress(0, 0, 0, "")  # the folders already finished
+    finished = threading.Event()
+
+    def stopped() -> bool:
+        return stop is not None and stop.exists()
+
+    def report() -> None:
+        if progress is None:
+            return
+        with lock:
+            p = scanner.progress() if scanner is not None else done
+            if scanner is not None:
+                p = walker.Progress(
+                    done.files + p.files, done.dirs + p.dirs, done.bytes + p.bytes, p.current
+                )
+        _write_readable(progress, json.dumps(dataclasses.asdict(p)).encode())
+
+    def watch() -> None:
+        while not finished.wait(0.25):
+            if stopped():
+                with lock:
+                    if scanner is not None:
+                        scanner.cancel()
+            report()
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        for real, shown, path in jobs:
+            with lock:
+                scanner = walker.Scanner(real, display_root=shown, threads=threads)
+                if stopped():
+                    scanner.cancel()  # Stop was pressed while macOS was still asking for the password
+            tree = scanner.run()
+            store.save(tree, path)
+            path.chmod(0o644)
+            with lock:
+                p = scanner.progress()
+                done = walker.Progress(
+                    done.files + p.files, done.dirs + p.dirs, done.bytes + p.bytes, p.current
+                )
+                scanner = None
+            if tree.cancelled:
+                break
+    finally:
+        finished.set()
+        watcher.join()
+    report()
+
+
+def _write_readable(path: Path, data: bytes) -> None:
+    # Written by root inside the user's private temporary folder: replace it whole, and make sure
+    # the user can read it whatever root's umask is.
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.chmod(0o644)
+    tmp.replace(path)

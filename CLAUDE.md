@@ -13,5 +13,5 @@ way", which saves real time.
 - Struct layouts for `getattrlistbulk`/`getattrlist` were checked against raw buffers, not taken
   from the man page. Re-check against `lstat` if you change the requested attributes.
 - Run `make ci` before calling anything done. GUI tests run offscreen.
-- Don't run `make cert` or `diskmap scan --admin` yourself: one changes keychain trust settings and
-  the other needs the user's password. Ask the user to run them.
+- Don't run `make cert` or `diskmap scan --admin` yourself: one creates a keychain and a signing key
+  in the user's Library, and the other needs the user's password. Ask the user to run them.

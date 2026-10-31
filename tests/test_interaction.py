@@ -27,6 +27,8 @@ def window(qtbot, sample: Path) -> MainWindow:
     qtbot.waitExposed(w)
     w.open_path(str(sample))
     wait_idle(qtbot, w)
+    # Let the relayout that follows the window's first resize happen before hovering.
+    qtbot.waitUntil(lambda: not w.map._relayout.isActive(), timeout=2000)
     return w
 
 
@@ -80,12 +82,12 @@ def test_hover_shows_the_path(qtbot, window: MainWindow, sample: Path):
 def test_tooltip_text(window: MainWindow, sample: Path):
     tree = window.tree
     file_item = items.item_for(box_named(window, "big.bin"), tree)
-    text = items.tooltip_html(file_item)
-    assert "<b>big.bin</b>" in text and "Modified" in text and "Full Path" in text
-    assert "Contains" not in text
+    card = items.describe(file_item)
+    labels = [k for k, _ in card.rows]
+    assert card.title == "big.bin" and "Modified" in labels and "Full Path" in labels
+    assert "Contains" not in labels
     folder_item = items.item_for(box_named(window, "docs"), tree)
-    assert "Contains" in items.tooltip_html(folder_item)
-    assert "3 files" in items.tooltip_html(folder_item)
+    assert ("Contains", "3 files") in items.describe(folder_item).rows
 
 
 def test_hover_outline_leaves_the_map_drawing_alone(window: MainWindow):
@@ -284,3 +286,126 @@ def test_rescan_this_folder(qtbot, window: MainWindow, sample: Path):
     assert "new.bin" in {b.name for b in window.map.ensure_layout().walk()}
     assert window.map.top.path() == str(sample / "docs" / "deep")
     assert store.load(store.path_for(str(sample))).root.count == tree.root.count
+
+
+# The hover card
+
+
+def test_hover_card_appears_quickly(qtbot, window: MainWindow, sample: Path):
+    from diskmap.gui.hover_card import DELAY_MS
+
+    card = window.map.card
+    assert not card.isVisible()
+    move(window.map, centre(box_named(window, "big.bin")))
+    qtbot.waitUntil(card.isVisible, timeout=DELAY_MS + 400)
+    assert card.title.text() == "big.bin"
+    values = [v for v in card._values if v.isVisible()]
+    path = str(sample / "docs" / "deep" / "deeper" / "big.bin")
+    assert values[-1].text() == path  # Full Path, whole
+    assert not values[-1].wordWrap()
+    assert card.width() >= values[-1].sizeHint().width()
+
+
+def test_hover_card_follows_without_delay(qtbot, window: MainWindow):
+    card = window.map.card
+    move(window.map, centre(box_named(window, "big.bin")))
+    qtbot.waitUntil(card.isVisible, timeout=1000)
+    move(window.map, centre(box_named(window, "notes.txt")))
+    assert card.title.text() == "notes.txt"  # updated at once, not after a delay
+
+
+def test_hover_card_goes_away(qtbot, window: MainWindow):
+    card = window.map.card
+    b = box_named(window, "big.bin")
+    move(window.map, centre(b))
+    qtbot.waitUntil(card.isVisible, timeout=1000)
+    QTest.mouseClick(
+        window.map, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, centre(b)
+    )
+    assert not card.isVisible()
+    move(window.map, centre(box_named(window, "notes.txt")))
+    qtbot.waitUntil(card.isVisible, timeout=1000)
+    window.map.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert not card.isVisible()
+
+
+def test_hover_card_icons(window: MainWindow):
+    from diskmap.gui import colours
+    from diskmap.gui.hover_card import file_icon, folder_icon, icon_for, swatch
+
+    root = window.map.ensure_layout()
+    docs = next(b for b in root.walk() if b.name == "docs")
+    icon = icon_for(docs, items.item_for(docs, window.tree))
+    assert icon is folder_icon(docs.group)
+    middle = icon.toImage().pixelColor(icon.width() // 2, icon.height() * 2 // 3)
+    assert middle.rgb() == colours.folder_fill(docs.group, 1).rgb()
+    big = next(b for b in root.walk() if b.name == "big.bin")
+    assert not icon_for(big, items.item_for(big, window.tree)).isNull()
+    assert file_icon("/x/a.bin") is file_icon("/y/b.BIN")  # looked up once per extension
+    assert not swatch(tm.FREE).isNull()
+
+
+class FakeQuickLook:
+    """Stands in for the Quick Look panel, which the offscreen tests can't show."""
+
+    def __init__(self) -> None:
+        self.shown: list[str] = []
+        self.path: str | None = None
+
+    def is_open(self) -> bool:
+        return self.path is not None
+
+    def show(self, path: str) -> None:
+        self.shown.append(path)
+        self.path = path
+
+    def close(self) -> None:
+        self.path = None
+
+
+def test_space_previews_the_file_under_the_mouse(qtbot, window: MainWindow, sample: Path):
+    window.preview = preview = FakeQuickLook()
+    notes = str(sample / "docs" / "notes.txt")
+    click(window, "big.bin")  # selected, but the mouse moves on
+    move(window.map, centre(box_named(window, "notes.txt")))
+    QTest.keyClick(window.map, Qt.Key.Key_Space)
+    assert preview.shown == [notes] and preview.is_open()
+    assert window.map.selected.name == "notes.txt"  # what's previewed is selected, as in Finder
+    QTest.keyClick(window.map, Qt.Key.Key_Space)  # again: closes it
+    assert not preview.is_open() and preview.shown == [notes]
+    QTest.keyClick(window.map, Qt.Key.Key_Space)
+    assert preview.shown == [notes, notes]
+
+
+def test_space_on_another_file_moves_the_preview(qtbot, window: MainWindow, sample: Path):
+    window.preview = preview = FakeQuickLook()
+    move(window.map, centre(box_named(window, "notes.txt")))
+    QTest.keyClick(window.map, Qt.Key.Key_Space)
+    move(window.map, centre(box_named(window, "big.bin")))
+    QTest.keyClick(window.map, Qt.Key.Key_Space)
+    big = str(sample / "docs" / "deep" / "deeper" / "big.bin")
+    assert preview.is_open() and preview.path == big
+    assert window.map.selected.name == "big.bin"
+
+
+def test_space_with_nothing_under_the_mouse_previews_the_selection(
+    window: MainWindow, sample: Path
+):
+    window.preview = preview = FakeQuickLook()
+    click(window, "big.bin")
+    window.map.leaveEvent(QEvent(QEvent.Type.Leave))
+    window.quick_look()
+    assert preview.shown == [str(sample / "docs" / "deep" / "deeper" / "big.bin")]
+    window.quick_look()  # nothing under the mouse: Space closes it
+    assert not preview.is_open()
+
+
+def test_quick_look_hands_the_panel_the_file():
+    from diskmap.gui.quick_look import _classes
+
+    panel_class, source_class = _classes()  # loads macOS's QuickLookUI without showing anything
+    assert panel_class.__name__ == "QLPreviewPanel"
+    source = source_class.alloc().init()
+    source.path = "/tmp/a file.mov"
+    assert source.numberOfPreviewItemsInPreviewPanel_(None) == 1
+    assert source.previewPanel_previewItemAtIndex_(None, 0).path() == "/tmp/a file.mov"

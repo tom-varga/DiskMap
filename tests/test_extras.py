@@ -67,12 +67,12 @@ def test_ignore_everything_named(window: MainWindow):
     window.act_ignore_name.trigger()
     assert Settings.load().ignore == ["big.bin"]
     assert "big.bin" not in names_on_map(window)
-    tip = items.tooltip_html(
+    tip = items.describe(
         items.item_for(
             next(b for b in window.map.ensure_layout().walk() if b.kind == tm.IGNORED), window.tree
         )
     )
-    assert "1 ignored item" in tip
+    assert tip.title == "1 ignored item"
 
 
 def test_the_scan_root_cant_be_ignored(window: MainWindow):
@@ -136,7 +136,7 @@ def test_extra_blocks_beside_a_whole_volume(qtbot, whole_volume, sample: Path):
 
     unseen_item = items.item_for(kinds[tm.UNSEEN], w.tree)
     assert unseen_item.is_extra and not unseen_item.is_single
-    assert "couldn't see" in items.tooltip_html(unseen_item)
+    assert "couldn't see" in items.describe(unseen_item).note
     w.map.select(kinds[tm.UNSEEN])
     assert not w.act_reveal.isEnabled() and not w.act_trash.isEnabled()
 

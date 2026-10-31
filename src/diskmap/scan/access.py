@@ -5,16 +5,21 @@ See "Seeing everything" in docs/PLAN.md.
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from . import store
-from .tree import Tree
+from .tree import Dir, Tree
+from .walker import Progress
 
 #: Opens System Settings at Privacy & Security > Full Disk Access.
 FDA_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
@@ -75,23 +80,56 @@ class AdminScanCancelled(AdminScanError):
     """The password prompt was cancelled."""
 
 
-def worker_command(real_root: str, display_root: str, out: str, threads: int) -> list[str]:
-    """Return the command that runs the scan worker, from this app or this checkout."""
+def _worker_base() -> list[str]:
+    """Return the command that runs this app's CLI, from the packaged app or this checkout."""
     if getattr(sys, "frozen", False):
-        base = [sys.executable]
-    else:
-        # -B: as root, don't write root-owned .pyc files into the checkout.
-        base = [sys.executable, "-B", "-m", "diskmap"]
+        return [sys.executable]
+    # -B: as root, don't write root-owned .pyc files into the checkout.
+    return [sys.executable, "-B", "-m", "diskmap"]
+
+
+def _worker_options(threads: int, progress: str | None, stop: str | None) -> list[str]:
+    options = ["--threads", str(threads)]
+    if progress:
+        options += ["--progress", progress]
+    if stop:
+        options += ["--stop", stop]
+    return options
+
+
+def worker_command(
+    real_root: str,
+    display_root: str,
+    out: str,
+    threads: int,
+    progress: str | None = None,
+    stop: str | None = None,
+) -> list[str]:
+    """Return the command that runs the scan worker on one folder."""
     return [
-        *base,
+        *_worker_base(),
         "scan-worker",
         real_root,
         "--display-root",
         display_root,
         "--out",
         out,
-        "--threads",
-        str(threads),
+        *_worker_options(threads, progress, stop),
+    ]
+
+
+def folders_command(
+    folders: str, out_dir: str, threads: int, progress: str | None = None, stop: str | None = None
+) -> list[str]:
+    """Return the command that runs the scan worker on the folders listed in ``folders``."""
+    return [
+        *_worker_base(),
+        "scan-worker",
+        "--folders",
+        folders,
+        "--out",
+        out_dir,
+        *_worker_options(threads, progress, stop),
     ]
 
 
@@ -107,26 +145,152 @@ def admin_script(command: list[str]) -> str:
     )
 
 
-def admin_scan(real_root: str, display_root: str, threads: int) -> Tree:
-    """Scan as root, after macOS asks for an administrator's password.
+def run_as_admin(command: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run ``command`` as root through osascript, which asks for the password first."""
+    return subprocess.run(
+        ["osascript", "-e", admin_script(command)], capture_output=True, text=True
+    )
 
-    The worker only reads folders and writes its result to a private temporary folder, which is
-    loaded here. It never changes anything else.
 
-    Raises:
-        AdminScanCancelled: if the password prompt was cancelled.
-        AdminScanError: if the scan failed.
+def locked(denied: Iterable[Dir]) -> list[Dir]:
+    """Return the folders among ``denied`` (from :meth:`Tree.denied`) that an administrator could read.
+
+    Folders blocked by privacy protection (``EPERM``) are left out: root can't read them either.
+    Every folder returned is empty in its tree, since nothing in it was seen.
     """
-    with tempfile.TemporaryDirectory(prefix="diskmap-") as tmp:
-        out = os.path.join(tmp, "scan" + store.SUFFIX)
-        script = admin_script(worker_command(real_root, display_root, out, threads))
-        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    return [d for d in denied if d.error == errno.EACCES]
+
+
+class _AdminWorker:
+    """The scan worker, run as root after macOS asks for an administrator's password.
+
+    The worker only reads folders. It talks to the app through files in a private temporary
+    folder, which this object removes when the scan ends:
+    - the results, loaded by ``run``
+    - its progress, rewritten a few times a second and read by :meth:`progress`
+    - a stop request, created by :meth:`cancel`. The app can't stop a root process itself, so
+      the worker checks for this file and stops cleanly.
+    """
+
+    command: list[str]
+
+    def __init__(self) -> None:
+        self._dir = tempfile.mkdtemp(prefix="diskmap-")
+        self.progress_path = os.path.join(self._dir, "progress.json")
+        self.stop_path = os.path.join(self._dir, "stop")
+
+    def _run_worker(self) -> None:
+        """Ask for the password and run the worker.
+
+        Raises:
+            AdminScanCancelled: if the password prompt was cancelled.
+            AdminScanError: if the scan failed.
+        """
+        result = run_as_admin(self.command)
         if result.returncode != 0:
             message = result.stderr.strip()
             if "(-128)" in message:
                 raise AdminScanCancelled("The password prompt was cancelled.")
             raise AdminScanError(message or f"osascript exited with {result.returncode}")
+
+    def _clean_up(self) -> None:
+        shutil.rmtree(self._dir, ignore_errors=True)
+
+    def progress(self) -> Progress | None:
+        """Return the worker's latest progress, or None until it has started."""
         try:
-            return store.load(Path(out))
-        except (OSError, ValueError) as e:
-            raise AdminScanError(f"The admin scan left no readable result: {e}") from e
+            with open(self.progress_path) as f:
+                data = json.load(f)
+            return Progress(data["files"], data["dirs"], data["bytes"], data["current"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def cancel(self) -> None:
+        """Ask the worker to stop."""
+        with contextlib.suppress(OSError):
+            Path(self.stop_path).touch()
+
+    @property
+    def stopped(self) -> bool:
+        """Return True if :meth:`cancel` was called."""
+        return os.path.exists(self.stop_path)
+
+
+class AdminScan(_AdminWorker):
+    """A scan of one folder as root (see :class:`_AdminWorker`)."""
+
+    def __init__(self, real_root: str, display_root: str, threads: int) -> None:
+        super().__init__()
+        self.out = os.path.join(self._dir, "scan" + store.SUFFIX)
+        self.command = worker_command(
+            real_root, display_root, self.out, threads, self.progress_path, self.stop_path
+        )
+
+    def run(self) -> Tree:
+        """Ask for the password, scan as root, and return the tree.
+
+        Raises:
+            AdminScanCancelled: if the password prompt was cancelled.
+            AdminScanError: if the scan failed.
+        """
+        try:
+            self._run_worker()
+            try:
+                return store.load(Path(self.out))
+            except (OSError, ValueError) as e:
+                raise AdminScanError(f"The admin scan left no readable result: {e}") from e
+        finally:
+            self._clean_up()
+
+
+class AdminFolderScan(_AdminWorker):
+    """A scan as root of only some folders: the ones a scan as the user couldn't read.
+
+    One password prompt covers them all. :meth:`Tree.fill_in` then puts the results in place.
+    """
+
+    def __init__(self, folders: list[tuple[str, str]], threads: int) -> None:
+        """Get ready to scan ``folders``: (path on disk, path shown) for each."""
+        super().__init__()
+        self.folders = folders
+        listing = os.path.join(self._dir, "folders.json")
+        with open(listing, "w") as f:
+            json.dump(folders, f)
+        self.command = folders_command(
+            listing, self._dir, threads, self.progress_path, self.stop_path
+        )
+
+    def run(self) -> list[Tree] | None:
+        """Ask for the password, scan each folder as root, and return their trees in order.
+
+        Returns:
+            None if the scan was stopped before every folder was read.
+
+        Raises:
+            AdminScanCancelled: if the password prompt was cancelled.
+            AdminScanError: if the scan failed.
+        """
+        try:
+            self._run_worker()
+            if self.stopped:
+                return None
+            try:
+                trees = [
+                    store.load(Path(self._dir) / f"{i}{store.SUFFIX}")
+                    for i in range(len(self.folders))
+                ]
+            except (OSError, ValueError) as e:
+                raise AdminScanError(f"The admin scan left no readable result: {e}") from e
+            return None if any(t.cancelled for t in trees) else trees
+        finally:
+            self._clean_up()
+
+
+def admin_scan(real_root: str, display_root: str, threads: int) -> Tree:
+    """Scan as root, after macOS asks for an administrator's password (see :class:`AdminScan`).
+
+    Raises:
+        AdminScanCancelled: if the password prompt was cancelled.
+        AdminScanError: if the scan failed.
+    """
+    return AdminScan(real_root, display_root, threads).run()

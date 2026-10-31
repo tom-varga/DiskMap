@@ -57,8 +57,7 @@ class ProgressPage(QWidget):
         self.counts.setText("")
         self.current.setText("")
         self._path = ""
-        self.note.setText(note)
-        self.note.setVisible(bool(note))
+        self.set_note(note)
         self.cancel.setVisible(can_cancel)
         self.cancel.setEnabled(True)
         self._clock.start()
@@ -75,11 +74,15 @@ class ProgressPage(QWidget):
         self._path = current
         self._elide()
 
+    def set_note(self, text: str) -> None:
+        """Show ``text`` under the counts, or nothing if it's empty."""
+        self.note.setText(text)
+        self.note.setVisible(bool(text))
+
     def stopping(self) -> None:
         """Show that Stop was pressed."""
         self.cancel.setEnabled(False)
-        self.note.setText("Stopping…")
-        self.note.setVisible(True)
+        self.set_note("Stopping…")
 
     def _elide(self) -> None:
         fm = self.current.fontMetrics()

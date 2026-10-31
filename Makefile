@@ -3,6 +3,9 @@
 UV := uv run
 APP_NAME := DiskMap
 SIGN_ID := DiskMap Local Signing
+# Made by `make cert`: a keychain holding only the signing key, and its generated password.
+SIGN_DIR := $(HOME)/Library/Application Support/DiskMap/Signing
+SIGN_KEYCHAIN := $(SIGN_DIR)/signing.keychain-db
 
 .DEFAULT_GOAL := help
 
@@ -53,8 +56,9 @@ cert:  ## Create the self-signed code-signing identity that keeps Full Disk Acce
 
 app:  ## Build the standalone macOS app (dist/DiskMap.app), signed with $(SIGN_ID) if it exists
 	uv run --group build pyinstaller packaging/diskmap.spec --noconfirm --clean
-	@if security find-identity -v -p codesigning | grep -q '"$(SIGN_ID)"'; then \
-		codesign --force --deep --sign "$(SIGN_ID)" "dist/$(APP_NAME).app" && \
+	@if [ -f "$(SIGN_KEYCHAIN)" ]; then \
+		security unlock-keychain -p "$$(cat "$(SIGN_DIR)/keychain-password")" "$(SIGN_KEYCHAIN)" && \
+		codesign --force --deep --keychain "$(SIGN_KEYCHAIN)" --sign "$(SIGN_ID)" "dist/$(APP_NAME).app" && \
 		echo "\nSigned with \"$(SIGN_ID)\": Full Disk Access survives rebuilds."; \
 	else \
 		echo "\nSigned ad hoc. Run 'make cert' once so Full Disk Access survives rebuilds."; \

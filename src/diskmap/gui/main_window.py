@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import html
 import logging
-import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QAction, QGuiApplication, QKeySequence
+from PySide6.QtCore import QByteArray, QPoint, Qt, QTimer
+from PySide6.QtGui import QAction, QCloseEvent, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -40,9 +39,13 @@ from .jobs import STATUS_ERROR, JobContext, JobRunner
 from .map_view import MapView
 from .preferences import PreferencesDialog
 from .progress import ProgressPage
+from .quick_look import QuickLook
 from .unseen_dialog import UnseenDialog
 
 log = logging.getLogger("diskmap.gui")
+
+WAITING_FOR_PASSWORD = "Waiting for an administrator's password…"
+LOCKED_TEXT = "Scan Locked Folders as Administrator…"
 
 
 def _scan_job(ctx: JobContext, scanner: walker.Scanner) -> Tree:
@@ -52,10 +55,15 @@ def _scan_job(ctx: JobContext, scanner: walker.Scanner) -> Tree:
     return tree
 
 
-def _admin_job(ctx: JobContext, real: str, display: str) -> Tree:
-    tree = access.admin_scan(real, display, walker.DEFAULT_THREADS)
-    store.save(tree)
+def _admin_job(ctx: JobContext, scan: access.AdminScan) -> Tree:
+    tree = scan.run()
+    if not tree.cancelled:
+        store.save(tree)
     return tree
+
+
+def _admin_folders_job(ctx: JobContext, scan: access.AdminFolderScan) -> list[Tree] | None:
+    return scan.run()
 
 
 def _load_job(ctx: JobContext, path: Path) -> Tree | None:
@@ -97,13 +105,17 @@ class MainWindow(QMainWindow):
         self.tree: Tree | None = None
         self.root_name = ""
         self._target: tuple[str, str] | None = None
-        self._scanner: walker.Scanner | None = None
+        #: The scan in progress, for its progress and Stop.
+        self._scanner: walker.Scanner | access.AdminScan | access.AdminFolderScan | None = None
         self._summary = ""
         self._history: list[Dir] = []
         self._history_pos = -1
         self._unsaved = False
         self._rescanning: Dir | None = None
-        self._quick_look: subprocess.Popen[bytes] | None = None
+        #: Folders of the scan shown that only an administrator can read, and the ones being read.
+        self._locked: list[Dir] = []
+        self._filling: list[Dir] | None = None
+        self.preview = QuickLook()
         self._return_to: QWidget | None = None
         self._load_failed = False
         self.settings = Settings.load()
@@ -133,6 +145,12 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.forward_button)
         bar.addSpacing(6)
         bar.addWidget(self.crumb, 1)
+        self.rescan_button = QToolButton()
+        self.admin_button = QToolButton()
+        self.locked_button = QToolButton()
+        bar.addWidget(self.locked_button)
+        bar.addWidget(self.rescan_button)
+        bar.addWidget(self.admin_button)
         self.map_page = QWidget()
         layout = QVBoxLayout(self.map_page)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -172,9 +190,23 @@ class MainWindow(QMainWindow):
         self.forward_button.setDefaultAction(self.act_forward)
         self.back_button.setText("‹")
         self.forward_button.setText("›")
+        self.rescan_button.setDefaultAction(self.act_rescan)
+        self.admin_button.setDefaultAction(self.act_admin)
+        self.locked_button.setDefaultAction(self.act_admin_locked)
+        self.rescan_button.setToolTip("Scan this again (⌘R)")
+        self.admin_button.setToolTip(
+            "Scan this again as root, to include folders only an administrator can read. "
+            "macOS asks for the password."
+        )
+        self.locked_button.setToolTip(
+            "Read just the folders this scan couldn't open, as root, and add them to the map. "
+            "macOS asks for the password."
+        )
         app = QGuiApplication.instance()
         if isinstance(app, QGuiApplication):
             app.applicationStateChanged.connect(self._on_app_state)
+            app.aboutToQuit.connect(self.save_geometry)
+        self._restore_geometry()
 
     def _build_menus(self) -> None:
         a = self._action
@@ -182,8 +214,9 @@ class MainWindow(QMainWindow):
         self.act_startup = a("Scan Startup Disk", "Ctrl+Shift+S", lambda: self.open_path("/"))
         self.act_rescan = a("Rescan", "Ctrl+R", self.rescan)
         self.act_admin = a("Rescan as Administrator…", None, self.admin_scan)
+        self.act_admin_locked = a(LOCKED_TEXT, None, self.admin_scan_locked)
         self.act_stop = a("Stop Scan", "Ctrl+.", self.stop_scan)
-        self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin, self.act_stop])  # fmt: skip
+        self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin, self.act_admin_locked, self.act_stop])  # fmt: skip
 
         self.act_home = a("Home", "Ctrl+Shift+H", self.go_home)
         self.act_back = a("Back", "Ctrl+[", self.go_back)
@@ -257,6 +290,7 @@ class MainWindow(QMainWindow):
             (self.act_startup, not busy),
             (self.act_rescan, not busy and have),
             (self.act_admin, not busy and have),
+            (self.act_admin_locked, not busy and have and bool(self._locked)),
             (self.act_stop, busy and self._scanner is not None),
             (self.act_home, self.pages.currentWidget() is not self.progress),
             (self.act_back, on_map and self._history_pos > 0),
@@ -268,6 +302,11 @@ class MainWindow(QMainWindow):
             (self.act_unseen, on_map and self._space is not None),
         ):
             act.setEnabled(on)
+        self.locked_button.setVisible(have and bool(self._locked))
+        n = len(self._locked)
+        self.act_admin_locked.setText(
+            f"Scan {fmt_count(n, 'Locked Folder')} as Administrator…" if n else LOCKED_TEXT
+        )
         item = self.map.selected if self.tree is not None and on_map else None
         single = item is not None and item.is_single
         # The scan's own top folder can't be trashed from inside its map.
@@ -279,7 +318,7 @@ class MainWindow(QMainWindow):
         )
         for act, on in (
             (self.act_into, item is not None and self._zoom_target(item) is not None),
-            (self.act_quick_look, single),
+            (self.act_quick_look, on_map),  # it previews what's under the mouse, too
             (self.act_open_item, single),
             (self.act_reveal, item is not None and not item.is_extra),
             (self.act_copy_path, item is not None and not item.is_extra),
@@ -334,15 +373,43 @@ class MainWindow(QMainWindow):
             return
         real, display = self._target
         self._return_to = self.pages.currentWidget()
+        scan = access.AdminScan(real, display, walker.DEFAULT_THREADS)
+        self._scanner = scan
+        vol = volumes.scanned_volume(real)
         self.progress.start(
             f"Scanning {self.root_name} as an administrator…",
-            None,
-            False,
-            note="macOS asks for an administrator's password first. "
-            "Progress isn't shown for administrator scans.",
+            vol.used if vol else None,
+            True,
+            note=WAITING_FOR_PASSWORD,
         )
         self._show_page(self.progress)
-        self.runner.start("admin-scan", f"admin scan {real}", _admin_job, real, display)
+        self.runner.start("admin-scan", f"admin scan {real}", _admin_job, scan)
+        self._progress.start()
+        self._update_actions()
+
+    def admin_scan_locked(self) -> None:
+        """Read only the folders this scan couldn't, as root, and put them into the map.
+
+        Quicker than a full admin rescan, and the map keeps its place. The rest of the scan stays
+        as it was.
+        """
+        tree = self.tree
+        if tree is None or not self._locked or self.runner.is_running():
+            return
+        self._filling = list(self._locked)
+        folders = [(tree.real_path(d), d.path()) for d in self._filling]
+        scan = access.AdminFolderScan(folders, walker.DEFAULT_THREADS)
+        self._scanner = scan
+        self._return_to = self.pages.currentWidget()
+        self.progress.start(
+            f"Scanning {fmt_count(len(folders), 'locked folder')} as an administrator…",
+            None,
+            True,
+            note=WAITING_FOR_PASSWORD,
+        )
+        self._show_page(self.progress)
+        self.runner.start("admin-locked", "admin scan of locked folders", _admin_folders_job, scan)
+        self._progress.start()
         self._update_actions()
 
     def stop_scan(self) -> None:
@@ -368,7 +435,11 @@ class MainWindow(QMainWindow):
         if self._scanner is None:
             return
         p = self._scanner.progress()
+        if p is None:
+            return  # an admin scan still waiting for the password
         self.progress.show_counts(p.files, p.dirs, p.bytes, p.current)
+        if self.progress.note.text() == WAITING_FOR_PASSWORD:
+            self.progress.set_note("")
 
     def _on_result(self, job_id: str, payload: object) -> None:
         if job_id == "load" and payload is None:
@@ -381,6 +452,11 @@ class MainWindow(QMainWindow):
             return
         if job_id == "save":
             return
+        if job_id == "admin-locked":
+            if payload is not None:
+                assert isinstance(payload, list)
+                self._fill_in(payload)
+            return
         assert isinstance(payload, Tree)
         if payload.cancelled:
             return
@@ -390,6 +466,7 @@ class MainWindow(QMainWindow):
         self._progress.stop()
         self._scanner = None
         self._rescanning = None
+        self._filling = None
         if status == STATUS_ERROR:
             err = self.runner.last_error
             if not isinstance(err, access.AdminScanCancelled):
@@ -429,6 +506,28 @@ class MainWindow(QMainWindow):
         self._unsaved = False
         self.runner.start("save", "save scan", _save_job, self.tree)
         self._update_actions()
+
+    # Window size and place
+
+    def _restore_geometry(self) -> None:
+        """Put the window where it was when DiskMap last closed.
+
+        Qt moves it onto a screen that's still connected if the old one isn't.
+        """
+        saved = self.settings.window_geometry
+        if saved:
+            self.restoreGeometry(QByteArray.fromBase64(saved.encode("ascii")))
+
+    def save_geometry(self) -> None:
+        """Remember the window's size and place for next time."""
+        self.settings.window_geometry = bytes(self.saveGeometry().toBase64().data()).decode("ascii")
+        self.settings.save()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Remember the window's size and place, then close (Quick Look too)."""
+        self.save_geometry()
+        self.preview.close()
+        super().closeEvent(event)
 
     # Pages
 
@@ -532,19 +631,25 @@ class MainWindow(QMainWindow):
         for act in self.item_actions:
             if act is None:
                 menu.addSeparator()
+            elif act is self.act_quick_look and not item.is_single:
+                continue
             elif act.isEnabled():
                 menu.addAction(act)
         return menu
 
     def quick_look(self) -> None:
-        """Show the selected item in Quick Look, or close Quick Look if it's open."""
-        if self._quick_look is not None and self._quick_look.poll() is None:
-            self._quick_look.terminate()
-            self._quick_look = None
-            return
-        item = self.map.selected
-        if item is not None and item.is_single:
-            self._quick_look = finder.quick_look(item.real_path)
+        """Quick Look the file or folder under the mouse, or else the selected one.
+
+        Like Space in Finder: the item previewed is selected too, and pressing Space again closes
+        the preview. Pointing at another item first moves the preview to it instead.
+        """
+        hovered = self.map.hovered
+        item = self.map.select_hovered() if hovered and hovered.is_single else self.map.selected
+        path = item.real_path if item is not None and item.is_single else None
+        if self.preview.is_open() and path in (None, self.preview.path):
+            self.preview.close()
+        elif path is not None:
+            self.preview.show(path)
 
     def copy_path(self) -> None:
         """Copy the selected item's path."""
@@ -569,14 +674,31 @@ class MainWindow(QMainWindow):
         old, tree = self._rescanning, self.tree
         if old is None or tree is None or fresh.cancelled:
             return
-        # Folders inside the old one are replaced too: find them again by path.
+
+        def change() -> None:
+            tree.replace(old, fresh.root, fresh.clones)
+            tree.mounts = sorted({*tree.mounts, *fresh.mounts})
+
+        self._change_keeping_place(tree, change, fresh.root)
+
+    def _fill_in(self, fresh: list[Tree]) -> None:
+        old, tree = self._filling, self.tree
+        if old is None or tree is None or len(old) != len(fresh):
+            return
+        self._change_keeping_place(tree, lambda: tree.fill_in(zip(old, fresh, strict=True)))
+        self._show_page(self.map_page)
+
+    def _change_keeping_place(
+        self, tree: Tree, change: Callable[[], None], fallback: Dir | None = None
+    ) -> None:
+        """Make ``change`` to ``tree``'s folders, then show the same place in the map."""
+        # Changed folders are new objects: find the ones shown and in the history again by path.
         top_path = self.map.top.path() if self.map.top is not None else ""
         history = [d.path() for d in self._history]
-        tree.replace(old, fresh.root, fresh.clones)
-        tree.mounts = sorted({*tree.mounts, *fresh.mounts})
+        change()
         self._history = [d for p in history if (d := tree.find(p)) is not None]
         self._history_pos = min(self._history_pos, len(self._history) - 1)
-        self.map.top = tree.find(top_path) or fresh.root
+        self.map.top = tree.find(top_path) or fallback or tree.root
         self.map.refresh()
         self._apply_view()
         self._unsaved = True
@@ -695,6 +817,7 @@ class MainWindow(QMainWindow):
             return
         dialog = UnseenDialog(report, self.root_name, self)
         dialog.adminRequested.connect(self.admin_scan)
+        dialog.lockedRequested.connect(self.admin_scan_locked)
         self._dialog = dialog
         dialog.open()
 
@@ -750,8 +873,10 @@ class MainWindow(QMainWindow):
         tree = self.tree
         if tree is None:
             self._summary = ""
+            self._locked = []
             if show:
                 self.info.setText("")
+            self._update_actions()
             return
         when = time.strftime("%-d %b %Y %H:%M", time.localtime(tree.scanned_at))
         parts = [
@@ -763,15 +888,17 @@ class MainWindow(QMainWindow):
             parts.append(f"{fmt_size(tree.root.size - vol.used)} counted more than once (clones)")
         elif vol is not None:
             parts.append(f"{fmt_size(vol.used - tree.root.size)} not seen")
-        denied = sum(1 for d in tree.dirs() if d.error)
+        denied = tree.denied()
+        self._locked = access.locked(denied)
         if denied:
-            parts.append(f"{fmt_count(denied, 'folder')} couldn't be read")
+            parts.append(f"{fmt_count(len(denied), 'folder')} couldn't be read")
         copies, shared = tree.clones.counted_once()
         if copies:
             parts.append(f"{fmt_size(shared)} in clones counted once")
         self._summary = "  ·  ".join(parts)
         if show:
             self.info.setText(self._summary)
+        self._update_actions()  # the locked folders may have changed
 
     def refresh_access(self) -> None:
         """Show whether the app has Full Disk Access."""

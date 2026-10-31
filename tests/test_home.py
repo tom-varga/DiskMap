@@ -169,10 +169,10 @@ def test_cancelled_admin_scan_returns_to_the_map(
     window.open_path(str(sample))
     wait_idle(qtbot, window)
 
-    def cancelled(*args):
+    def cancelled(self):
         raise access.AdminScanCancelled("cancelled")
 
-    monkeypatch.setattr(access, "admin_scan", cancelled)
+    monkeypatch.setattr(access.AdminScan, "run", cancelled)
     window.act_admin.trigger()
     wait_idle(qtbot, window)
     assert window.on_map

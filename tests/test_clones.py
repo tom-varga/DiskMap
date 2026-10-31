@@ -122,12 +122,13 @@ def test_tooltips_say_where_the_space_is_counted(cloned: Path):
     owner_box = tm.Box(0, 0, 1, 1, tm.FILE, 1, 0, a, "copy2.bin", a.file_names().index("copy2.bin"))
     owner = items.item_for(owner_box, tree)
     assert owner.copies == 2 and owner.counted_at == ""
-    assert "with 2 other copies (APFS clones)" in items.tooltip_html(owner)
-    assert "<td>here</td>" in items.tooltip_html(owner)
+    rows = items.describe(owner).rows
+    assert ("Shared", "with 2 other copies (APFS clones), so it's counted once") in rows
+    assert ("Counted", "here") in rows
 
     copy = items.item_for(tm.Box(0, 0, 1, 1, tm.FILE, 1, 0, b, "copy.bin", 0), tree)
     assert copy.counted_at == str(cloned / "a" / "copy2.bin")
-    assert f"at {cloned / 'a' / 'copy2.bin'}" in items.tooltip_html(copy)
+    assert ("Counted", f"at {cloned / 'a' / 'copy2.bin'}") in items.describe(copy).rows
     assert "counted on another copy" in items.status_text(copy)
 
 

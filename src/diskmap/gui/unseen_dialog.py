@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import html
 
 from PySide6.QtCore import Qt, Signal
@@ -66,6 +67,8 @@ class UnseenDialog(QDialog):
 
     #: Rescan as an administrator.
     adminRequested = Signal()
+    #: Read just the folders only an administrator can, as root.
+    lockedRequested = Signal()
 
     def __init__(self, u: Unseen, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -94,9 +97,20 @@ class UnseenDialog(QDialog):
         self.fda_button.clicked.connect(access.open_full_disk_access_settings)
         self.admin_button = QPushButton("Rescan as Administrator…")
         self.admin_button.clicked.connect(self._admin)
+        locked = sum(1 for _, err in u.denied if err == errno.EACCES)
+        self.locked_button = QPushButton(
+            f"Scan {fmt_count(locked, 'Locked Folder')} as Administrator…"
+        )
+        self.locked_button.setToolTip(
+            "Read just these folders as root and add them to the map, without scanning "
+            "everything again."
+        )
+        self.locked_button.clicked.connect(self._locked)
         role = QDialogButtonBox.ButtonRole.ActionRole
         if access.full_disk_access() is False:
             buttons.addButton(self.fda_button, role)
+        if locked:
+            buttons.addButton(self.locked_button, role)
         buttons.addButton(self.admin_button, role)
 
         box = QVBoxLayout(self)
@@ -107,3 +121,7 @@ class UnseenDialog(QDialog):
     def _admin(self) -> None:
         self.accept()
         self.adminRequested.emit()
+
+    def _locked(self) -> None:
+        self.accept()
+        self.lockedRequested.emit()

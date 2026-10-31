@@ -108,9 +108,10 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
   - **Full Disk Access detection works.** From a terminal it reports the terminal app's permission.
   - **`make app` builds a 101 MB `DiskMap.app`.** It signs the app with the `make cert` identity
     when there is one.
-  - **`make cert` is written.** Its certificate generation was tested, but its keychain import and
-    trust steps haven't been run yet. Until they have, it isn't known whether Full Disk Access
-    survives a rebuild.
+  - **`make cert` is written.** The first version put the key in the login keychain, and signing
+    then asked for the login keychain's password once per library. It now uses a keychain of its
+    own, with no prompts; that was tested on a throwaway keychain. It isn't yet confirmed on this
+    Mac that Full Disk Access survives a rebuild.
   - **The admin scan works up to the root step.** It goes through `osascript`, and the frozen
     app's `scan-worker` path is tested too. It still needs one run with your password, to see how
     many of the 856 folders it opens.
@@ -247,8 +248,8 @@ button to go up a level.
   - macOS ties the permission to the app's code signature.
   - PyInstaller signs each build ad hoc, which gives every rebuild a new identity, so the
     permission would be lost after every `make app`.
-  - The fix: `make cert` creates a self-signed code-signing certificate in your login keychain once.
-    `make app` then signs with it, so every build has the same identity.
+  - The fix: `make cert` creates a self-signed code-signing certificate once, in a keychain of its
+    own. `make app` then signs with it, so every build has the same identity.
   - While developing (`uv run diskmap gui`), the permission comes from the terminal or VS Code
     instead.
 - **Admin scan:**
@@ -256,6 +257,9 @@ button to go up a level.
     `osascript … with administrator privileges`, which shows the standard macOS password prompt.
   - The worker only reads and writes its results file, which the GUI then loads. It never deletes
     anything.
+  - **Scan Locked Folders as Administrator** reads only the folders the scan couldn't open
+    (`EACCES`), with `scan-worker --folders`, and merges them into the scan shown. It's quicker
+    than a full admin rescan and keeps the map's place.
   - Move to Trash isn't offered for items that only root can access.
 - **What no level can show:** APFS local snapshots, purgeable space and swap are not files. They stay
   in the Not scanned block, which names them with sizes where macOS reports them (for example from

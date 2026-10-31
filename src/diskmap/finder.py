@@ -1,4 +1,4 @@
-"""Hand files to macOS: show them in Finder, open them, Quick Look them, move them to the Trash.
+"""Hand files to macOS: show them in Finder, open them, move them to the Trash.
 
 Moving to the Trash is the only change DiskMap ever makes to the user's files, and only after the
 user confirms it. It goes through ``NSFileManager``, as Finder does, so Put Back works.
@@ -18,13 +18,6 @@ def reveal(path: str) -> None:
 def open_item(path: str) -> None:
     """Open ``path`` in its default app (a folder opens in Finder)."""
     subprocess.run(["open", path], check=False)
-
-
-def quick_look(path: str) -> subprocess.Popen[bytes]:
-    """Show ``path`` in a Quick Look window. Terminate the returned process to close it."""
-    return subprocess.Popen(
-        ["qlmanage", "-p", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
 
 
 def trash(path: str) -> str:

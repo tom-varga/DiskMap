@@ -98,5 +98,5 @@ check_untyped_defs = true
 
 [[tool.mypy.overrides]]
 # PyObjC's framework wrappers are generated at runtime and ship no stubs.
-module = ["Foundation"]
+module = ["Foundation", "objc"]
 ignore_missing_imports = true

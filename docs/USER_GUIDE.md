@@ -49,8 +49,9 @@ nothing.
 - **A folder** is a coloured box with its name and size in a strip across the top. What's inside
   it is laid out below the strip.
 - **A file** is a pale tile with a folded corner. Its name and size show when there's room.
-- **Colours** come from the top-level folders. Everything inside the largest one is green, the
-  next is teal, then blue, purple and so on. A folder keeps its colour when you zoom in.
+- **Colours** come from the folders directly inside the one you're looking at. Everything inside
+  the largest is green, the next teal, then blue, purple and so on. Zoom into a folder and its own
+  subfolders get a colour each.
 - **Hatched blocks** stand for many items too small to draw on their own. The block says how many
   and how much space they use together. Zoom in to see them.
 
@@ -67,8 +68,10 @@ wasn't seen, and how many folders couldn't be read.
 
 ## Moving around
 
-- **Point at a block** to outline it. Its path and size show in the status bar. Wait a moment and a
-  tooltip shows its size, how many files it holds, when it was modified, and its full path.
+- **Point at a block** to outline it. Its path and size show in the status bar, and a card appears
+  beside the mouse almost at once. It shows a folder icon in the folder's map colour (or the
+  file's icon), its size, how many files it holds, when it was modified, and its full path. The
+  card follows the mouse from block to block.
 - **Click** to select a block (blue outline). **Escape** clears the selection.
 - **Double-click a folder's title strip** to zoom into that folder. Double-click a file to zoom
   into the folder holding it.
@@ -84,7 +87,7 @@ Select a block, then use the **Item** menu or right-click it:
 | Command | What it does |
 |---|---|
 | **Zoom In** | Shows that folder on its own. |
-| **Quick Look** (Space) | Previews the file or folder. Press Space again to close it. |
+| **Quick Look** (Space) | Previews the file or folder under the mouse (or, if there's none, the selected one) in the same Quick Look panel Finder uses, and selects it. Press Space again to close it, or point at another item and press Space to preview that one instead. |
 | **Open** (⌘O) | Opens a file in its usual app, or a folder in Finder. |
 | **Show in Finder** (⇧⌘R) | Opens a Finder window with the item selected. |
 | **Copy Path** (⌥⌘C) | Copies the item's full path. |
@@ -134,9 +137,21 @@ Safari, other apps' data and so on.
 
 The status bar under the map says whether Full Disk Access is on.
 
-**2. Rescan as Administrator…** (File menu) also reads the folders that only an administrator can
+**2. As an administrator,** DiskMap can also read the folders that only an administrator can
 open, such as other users' home folders and parts of the system. macOS asks for an administrator's
-password each time. While it runs, the progress page can't show counts.
+password each time. There are two ways:
+- **Scan Locked Folders as Administrator** reads just the folders this scan couldn't open, and
+  adds them to the map. It's quicker, and the map stays where you were. The button above the map
+  shows how many there are, and appears only when there are some. It's also in the File menu and
+  in the Not Scanned panel.
+- **Rescan as Administrator** scans everything again, as an administrator. Use it when the scan is
+  old, since the fill-in leaves everything else as it was.
+
+The progress page shows the counts once the password is entered, and **Stop** leaves the map as it
+was.
+
+Folders blocked by privacy protection stay locked even to an administrator. Only Full Disk Access
+opens those.
 
 **The Not Scanned panel.** Double-click **Not Scanned**, or choose **View ▸ What Wasn't Scanned…**,
 to see:
@@ -210,7 +225,8 @@ Full Disk Access is the Terminal app's, not DiskMap's.
 Everything DiskMap keeps is in `~/Library/Application Support/DiskMap/`:
 
 - `scans/` holds one saved scan per disk or folder. A whole Macintosh HD is about 25 MB.
-- `settings.json` holds the ignore list.
+- `settings.json` holds the ignore list, and where the window was when you last closed it.
+  DiskMap reopens it there.
 - `diskmap.log` is a log for troubleshooting.
 
 Deleting that folder resets DiskMap. It doesn't affect anything you scanned.

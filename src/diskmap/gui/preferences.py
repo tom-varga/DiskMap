@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -24,6 +26,7 @@ class PreferencesDialog(QDialog):
 
     def __init__(self, settings: Settings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._settings = settings
         self.setWindowTitle("Settings")
         self.resize(520, 440)
         explain = QLabel(
@@ -85,7 +88,9 @@ class PreferencesDialog(QDialog):
 
     def result_settings(self) -> Settings:
         """Return the settings as edited."""
-        return Settings(ignore=self.ignore_list(), hide_ignored=self.hide_ignored.isChecked())
+        return replace(
+            self._settings, ignore=self.ignore_list(), hide_ignored=self.hide_ignored.isChecked()
+        )
 
     def _update(self) -> None:
         self.add_button.setEnabled(bool(self.field.text().strip()))

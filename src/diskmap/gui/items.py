@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import time
 from dataclasses import dataclass
 
@@ -124,13 +123,26 @@ def _when(t: int) -> str:
     return time.strftime("%-d %b %Y %H:%M", time.localtime(t)) if t > 0 else "—"
 
 
-def tooltip_html(item: Item) -> str:
-    """Return the hover text: name, size, contents, modified date and full path."""
+@dataclass(frozen=True)
+class Card:
+    """What the hover card shows for an item."""
+
+    title: str
+    #: ``(label, value)`` lines, such as ``("Size", "4.5 GB")``.
+    rows: list[tuple[str, str]]
+    #: A sentence under the rows, for blocks that need explaining. Empty for most.
+    note: str = ""
+
+    def text(self) -> str:
+        """Return everything on the card as plain text."""
+        lines = [self.title, *(f"{k}: {v}" for k, v in self.rows)]
+        return "\n".join([*lines, self.note] if self.note else lines)
+
+
+def describe(item: Item) -> Card:
+    """Return the hover card for ``item``: name, size, contents, modified date and full path."""
     if item.is_extra:
-        return (
-            f"<b>{html.escape(item.name, quote=False)}</b> &nbsp; {fmt_size(item.size)}"
-            f"<br>{html.escape(EXPLAIN[item.kind], quote=False)}"
-        )
+        return Card(item.name, [("Size", fmt_size(item.size))], EXPLAIN[item.kind])
     rows = [("Size", fmt_size(item.size))]
     if item.copies:
         others = fmt_count(item.copies, "other copy", "other copies")
@@ -144,9 +156,4 @@ def tooltip_html(item: Item) -> str:
     if item.is_single:
         rows.append(("Modified", _when(item.mtime)))
     rows.append(("Full Path" if item.is_single else "In", item.path))
-    body = "".join(
-        f"<tr><td style='color:gray; padding-right:8px' align=right>{k}</td>"
-        f"<td>{html.escape(v, quote=False)}</td></tr>"
-        for k, v in rows
-    )
-    return f"<b>{html.escape(title(item), quote=False)}</b><table cellspacing=0>{body}</table>"
+    return Card(title(item), rows)

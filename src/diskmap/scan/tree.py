@@ -339,6 +339,23 @@ class Tree:
             affected |= self.clones.absorb(clones)
         self.clones.rebalance(affected)
 
+    def fill_in(self, scans: Iterable[tuple[Dir, Tree]]) -> None:
+        """Put fresh scans of some of this tree's folders in their places, as :meth:`replace` does.
+
+        Used for the folders a first scan couldn't read. Clones are merged once all the folders are
+        in place, so a group spread over several of them still gets one owner.
+        """
+        affected: set[int] = set()
+        mounts = set(self.mounts)
+        for old, fresh in scans:
+            self.replace(old, fresh.root)
+            affected |= self.clones.absorb(fresh.clones)
+            mounts |= set(fresh.mounts)
+            self.hardlink_dupes += fresh.hardlink_dupes
+            self.entry_errors += fresh.entry_errors
+        self.mounts = sorted(mounts)
+        self.clones.rebalance(affected)
+
 
 def _without(a: array[int], index: int) -> array[int]:
     out = array("q", a)

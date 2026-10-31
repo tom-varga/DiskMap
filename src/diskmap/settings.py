@@ -25,6 +25,8 @@ class Settings:
     ignore: list[str] = field(default_factory=list)
     #: Leave ignored items out of the map. Off shows them, without forgetting the list.
     hide_ignored: bool = True
+    #: The main window's size and place when it last closed: Qt's saveGeometry(), in base64.
+    window_geometry: str = ""
 
     @classmethod
     def load(cls) -> Settings:
@@ -45,6 +47,9 @@ class Settings:
             hide = data.get("hide_ignored")
             if isinstance(hide, bool):
                 s.hide_ignored = hide
+            geometry = data.get("window_geometry")
+            if isinstance(geometry, str):
+                s.window_geometry = geometry
         return s
 
     def save(self) -> None:
