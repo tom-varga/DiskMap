@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
+    QColor,
+    QContextMenuEvent,
     QFont,
     QFontMetricsF,
+    QHelpEvent,
+    QKeyEvent,
     QLinearGradient,
+    QMouseEvent,
     QPainter,
     QPaintEvent,
     QPen,
@@ -15,31 +20,45 @@ from PySide6.QtGui import (
     QPolygonF,
     QResizeEvent,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QToolTip, QWidget
 
 from ..layout import treemap as tm
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
 from . import colours
+from .items import Item, item_for, tooltip_html
 
 STYLE = tm.Style(header=15.0, pad=2.0, min_side=4.0)
 _FOLD = 7.0  # size of a file tile's folded corner
+_SELECTED = QColor("#0a84ff")
+_HOVER = QColor(255, 255, 255, 200)
 
 
 class MapView(QWidget):
     """Draws one folder of a scanned tree, and everything in it, as a treemap.
 
     The drawing is cached in a pixmap and redone only when the folder, the size or the tree
-    changes.
+    changes. The hover and selection outlines are drawn on top of it, so moving the mouse never
+    redraws the map.
     """
 
-    #: The folder being shown changed.
+    #: The folder being shown changed (a Dir).
     topChanged = Signal(object)
+    #: The block under the mouse changed (an Item, or None).
+    hoverChanged = Signal(object)
+    #: The selected block changed (an Item, or None).
+    selectionChanged = Signal(object)
+    #: A block was double-clicked (an Item).
+    activated = Signal(object)
+    #: A block was right-clicked (an Item, and the global position for a menu).
+    contextRequested = Signal(object, QPoint)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setMinimumSize(QSize(200, 150))
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.tree: Tree | None = None
         self.top: Dir | None = None
         self.logical = False
@@ -49,6 +68,9 @@ class MapView(QWidget):
         self._groups: dict[Dir, int] = {}
         self._pixmap: QPixmap | None = None
         self._message = ""
+        self._hover: tm.Box | None = None
+        self._selected: tm.Box | None = None
+        self._selected_key: tuple[int, int, int] | None = None
         self._font = QFont(self.font())
         self._font.setPointSizeF(10.5)
         self._small_font = QFont(self._font)
@@ -59,6 +81,8 @@ class MapView(QWidget):
 
     def set_tree(self, tree: Tree | None, top: Dir | None = None) -> None:
         """Show ``tree``, starting at folder ``top`` (default: its root)."""
+        if tree is not self.tree:
+            self._selected_key = None
         self.tree = tree
         self._groups = tm.top_level_groups(tree.root, self.logical) if tree else {}
         self.top = top or (tree.root if tree else None)
@@ -80,7 +104,117 @@ class MapView(QWidget):
     def _invalidate(self) -> None:
         self._pixmap = None
         self.root_box = None
+        self._hover = None
+        self._selected = None
         self.update()
+
+    def refresh(self) -> None:
+        """Lay out and draw again, after the tree changed in place (such as a file trashed)."""
+        self._groups = tm.top_level_groups(self.tree.root, self.logical) if self.tree else {}
+        self._invalidate()
+        self.topChanged.emit(self.top)
+
+    # Hover and selection
+
+    def item_at(self, pos: QPoint | QPointF) -> tuple[tm.Box, Item] | None:
+        """Return the innermost block at ``pos`` and what it stands for, if any."""
+        box = self.ensure_layout()
+        if box is None or self.tree is None or self._message:
+            return None
+        found = tm.hit(box, pos.x(), pos.y())
+        return (found[-1], item_for(found[-1], self.tree)) if found else None
+
+    @property
+    def selected(self) -> Item | None:
+        """Return the selected item, if it's on the map."""
+        self.ensure_layout()
+        if self._selected is None or self.tree is None:
+            return None
+        return item_for(self._selected, self.tree)
+
+    def select(self, box: tm.Box | None) -> None:
+        """Select ``box`` (or nothing)."""
+        if box is self._selected:
+            return
+        self._update_box(self._selected)
+        self._selected = box
+        self._selected_key = item_for(box, self.tree).key() if box and self.tree else None
+        self._update_box(box)
+        self.selectionChanged.emit(self.selected)
+
+    def _set_hover(self, box: tm.Box | None) -> None:
+        if box is self._hover:
+            return
+        self._update_box(self._hover)
+        self._hover = box
+        self._update_box(box)
+        self.hoverChanged.emit(item_for(box, self.tree) if box and self.tree else None)
+
+    def _update_box(self, box: tm.Box | None) -> None:
+        if box is not None:
+            self.update(QRectF(box.x, box.y, box.w, box.h).toAlignedRect().adjusted(-3, -3, 3, 3))
+
+    def _find_selected(self, root: tm.Box) -> None:
+        key = self._selected_key
+        if key is None:
+            return
+        kind, dir_id, index = key
+        self._selected = next(
+            (b for b in root.walk() if b.kind == kind and id(b.dir) == dir_id and b.index == index),
+            None,
+        )
+        if self._selected is None:
+            self._selected_key = None
+            self.selectionChanged.emit(None)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        """Outline the block under the mouse."""
+        hit = self.item_at(event.position())
+        self._set_hover(hit[0] if hit else None)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        """Clear the hover outline when the mouse leaves."""
+        self._set_hover(None)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """Select the block that was clicked."""
+        hit = self.item_at(event.position())
+        self.select(hit[0] if hit else None)
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        """Report a double-click on a block."""
+        hit = self.item_at(event.position())
+        if hit is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.activated.emit(hit[1])
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Escape clears the selection."""
+        if event.key() == Qt.Key.Key_Escape and self._selected is not None:
+            self.select(None)
+        else:
+            super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        """Select the block and ask for its menu."""
+        hit = self.item_at(QPointF(event.pos()))
+        if hit is not None:
+            self.select(hit[0])
+            self.contextRequested.emit(hit[1], event.globalPos())
+
+    def event(self, event: QEvent) -> bool:
+        """Show the hovered block's details as a tooltip."""
+        if event.type() == QEvent.Type.ToolTip and isinstance(event, QHelpEvent):
+            hit = self.item_at(QPointF(event.pos()))
+            if hit is None:
+                QToolTip.hideText()
+            else:
+                box, item = hit
+                area = QRectF(box.x, box.y, box.w, box.h).toAlignedRect()
+                QToolTip.showText(event.globalPos(), tooltip_html(item), self, area)
+            return True
+        return super().event(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Redo the layout once the size stops changing."""
@@ -102,6 +236,7 @@ class MapView(QWidget):
             )
             if self.root_label and self.tree is not None and self.top is self.tree.root:
                 self.root_box.name = self.root_label
+            self._find_selected(self.root_box)
         return self.root_box
 
     def paintEvent(self, event: QPaintEvent) -> None:
@@ -118,6 +253,18 @@ class MapView(QWidget):
             # Mid-resize: show the old drawing until the size settles and it's redone.
             p.fillRect(self.rect(), colours.FREE)
         p.drawPixmap(0, 0, self._pixmap)
+        if self._hover is not None and self._hover is not self._selected:
+            self._outline(p, self._hover, _HOVER, 2)
+        if self._selected is not None:
+            self._outline(p, self._selected, _SELECTED, 3)
+
+    def _outline(self, p: QPainter, box: tm.Box, color: QColor, width: int) -> None:
+        r = QRectF(box.x, box.y, box.w, box.h).adjusted(
+            width / 2, width / 2, -width / 2, -width / 2
+        )
+        p.setPen(QPen(color, width))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(r)
 
     def render_pixmap(self) -> QPixmap:
         """Draw the map into a pixmap the size of the widget."""

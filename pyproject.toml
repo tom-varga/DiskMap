@@ -7,6 +7,7 @@ description = "See where disk space goes, as a zoomable map of nested blocks"
 requires-python = ">=3.14"
 dependencies = [
     "click>=8.1.7",
+    "pyobjc-framework-cocoa>=11",
     "PySide6>=6.11",
 ]
 
@@ -94,3 +95,8 @@ warn_redundant_casts = true
 warn_unused_ignores = true
 no_implicit_optional = true
 check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+# PyObjC's framework wrappers are generated at runtime and ship no stubs.
+module = ["Foundation"]
+ignore_missing_imports = true

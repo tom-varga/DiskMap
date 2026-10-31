@@ -8,7 +8,7 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 
 ## Status (2026-10-31)
 
-**Milestones 1, 2 and 4 are built, and milestone 3 is partly done.** `make ci` passes (73 tests).
+**Milestones 1, 2, 4 and 5 are built, and milestone 3 is partly done.** `make ci` passes (90 tests).
 
 - **The full scan of Macintosh HD:**
   - 2.57M files in 340k folders, 697.3 GB, in 11.9 s
@@ -24,6 +24,17 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
     caches fill.
   - `diskmap gui` and `DiskMap.app` open the saved scan of the startup disk, or scan it first.
     The status bar says what wasn't seen and whether the app has Full Disk Access.
+- **Moving around the map (milestone 5):**
+  - Hovering outlines a block and shows its details in a tooltip and in the status bar. Each
+    lookup takes 6 µs on the full disk, and the map isn't redrawn.
+  - Click selects. Double-clicking a title strip zooms into that folder, and double-clicking a file
+    zooms into the folder holding it.
+  - Every folder in the breadcrumb is a link back to it, and Back, Forward, Enclosing Folder and
+    Show Whole Scan are in the Go menu.
+  - The Item menu and the right-click menu offer Quick Look (Space), Open, Show in Finder, Copy
+    Path, Rescan This Folder and Move to Trash (⌘⌫). Trashing asks first, updates the map and the
+    saved scan, and leaves the item in the Trash so Put Back works.
+  - Scan Folder… is now **New Scan…** (⌘N), because ⌘O opens the selected item.
 - **Milestone 3 so far:**
   - **Full Disk Access detection works.** From a terminal it reports the terminal app's permission.
   - **`make app` builds a 101 MB `DiskMap.app`.** It signs the app with the `make cert` identity

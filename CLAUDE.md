@@ -5,7 +5,7 @@ A macOS app that shows disk usage as a zoomable map of nested blocks.
 way", which saves real time.
 
 - **Never modify the user's files.** The only change the app may ever make is Move to Trash, after a
-  confirmation. Scans are saved in `~/Library/Application Support/DiskMap/` (`$DISKMAP_SUPPORT_DIR`
+  confirmation, through `finder.trash()`. Tests replace it so they never touch the real Trash. Scans are saved in `~/Library/Application Support/DiskMap/` (`$DISKMAP_SUPPORT_DIR`
   overrides it; the tests set it).
 - `scan/` and `layout/` must stay Qt-free. The GUI and the CLI share them.
 - Scanning `/` reads `/System/Volumes/Data` and shows it as `/` (`volumes.scan_target`). Use

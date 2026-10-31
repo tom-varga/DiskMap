@@ -122,3 +122,33 @@ def test_rescan_updates_parents(sample: Path):
     assert tree.root.count == oracle(str(sample))[2]
     for d in tree.dirs():
         assert d.size == sum(d.sizes) + sum(c.size for c in d.dirs)
+
+
+def test_remove_file_updates_parents(sample: Path):
+    tree = walker.scan(str(sample))
+    deeper = tree.find(str(sample / "docs" / "deep" / "deeper"))
+    write(sample / "docs" / "deep" / "deeper" / "small.bin", 10)
+    deeper = walker.rescan(tree, deeper)
+    index = deeper.file_names().index("big.bin")
+    big = deeper.sizes[index]
+    before = (tree.root.size, tree.root.count)
+    tree.remove_file(deeper, index)
+    assert deeper.file_names() == ["small.bin"]
+    assert len(deeper.sizes) == len(deeper.logical) == len(deeper.mtimes) == 1
+    assert (tree.root.size, tree.root.count) == (before[0] - big, before[1] - 1)
+    tree.remove_file(deeper, 0)
+    assert deeper.file_names() == [] and deeper.size == 0
+
+
+def test_remove_dir_updates_parents(sample: Path):
+    tree = walker.scan(str(sample))
+    docs = tree.find(str(sample / "docs"))
+    before = tree.root.size
+    tree.remove_dir(docs)
+    assert tree.find(str(sample / "docs")) is None
+    assert tree.root.size == before - docs.size
+    for d in tree.dirs():
+        assert d.size == sum(d.sizes) + sum(c.size for c in d.dirs)
+        assert d.count == len(d.sizes) + sum(c.count for c in d.dirs)
+    with pytest.raises(ValueError):
+        tree.remove_dir(tree.root)

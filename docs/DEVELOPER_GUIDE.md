@@ -8,13 +8,15 @@ still to come.
 ```
 src/diskmap/
   cli.py            Click: gui / scan / top / volumes / access, and the hidden scan-worker
+  finder.py         Show in Finder, Open, Quick Look, Move to Trash (the only change ever made)
   units.py          size and count formatting
   layout/
     treemap.py      squarified layout with title strips, detail limit, hit testing (no Qt)
   gui/
     __init__.py     run_gui()
-    main_window.py  location bar, map, status bar, menus; runs scans and loads on the JobRunner
-    map_view.py     MapView: lays out and paints the map into a cached pixmap
+    main_window.py  breadcrumb, map, status bar, menus, history; runs jobs on the JobRunner
+    map_view.py     MapView: lays out and paints the map; hover, selection, tooltips, clicks
+    items.py        Item: what a block stands for, and its tooltip and status text
     colours.py      one hue per top-level folder, shaded by depth
     jobs.py         JobRunner (single-slot, from MediaRater)
   scan/             pure Python, no Qt
@@ -105,6 +107,27 @@ Qt.
 scans. If the saved scan can't be read, it scans instead. A `QTimer` polls `Scanner.progress()`
 during a scan. A stopped scan leaves the previous map in place and isn't saved.
 
+## Interaction
+
+- **`MapView` reports, and `MainWindow` decides.** The view emits `hoverChanged`,
+  `selectionChanged`, `activated` (double-click) and `contextRequested`, each with an `Item`. The
+  window owns navigation, menus and every change to the tree.
+- **Outlines don't redraw the map.** Hover and selection outlines are painted over the cached
+  pixmap. Only the old and new outline areas are updated.
+- **Selection survives a relayout.** It's remembered by `Item.key()` (kind, folder, index), and
+  looked up again in the new layout. If the item is no longer on the map, the selection clears.
+- **History** is a list of `Dir`s. Trashing a folder drops it, and anything inside it, from the
+  history. Rescan This Folder replaces `Dir` objects, so the window looks the shown folder and the
+  history up again by path.
+- **Changing the tree only happens on the GUI thread,** because that's the thread drawing it.
+  Rescan This Folder reads the folder on the `JobRunner`. Its result is put into the tree in
+  `_replace_folder`. Saving then runs as a separate job, and trashing is disabled while any job
+  runs.
+- **Move to Trash** first asks with the item's name, size and path. It then calls
+  `finder.trash()` (`NSFileManager.trashItemAtURL`, so Put Back works) and removes the item with
+  `Tree.remove_file` or `Tree.remove_dir`, which update every parent's totals. Finally it saves.
+  The scan's own top folder can't be trashed.
+
 ## Packaging
 
 - **`make app`** runs PyInstaller, then re-signs the bundle with "DiskMap Local Signing" if
@@ -143,6 +166,10 @@ during a scan. A stopped scan leaves the previous map in place and isn't saved.
 
 - GUI tests run offscreen (`QT_QPA_PLATFORM` is set at the top of `tests/conftest.py`). Modal
   dialogs are patched out, because one would hang the offscreen event loop.
+- `QTest.mouseMove` doesn't reach widgets on the offscreen platform, so hover tests send a real
+  `QMouseEvent` with `QApplication.sendEvent`. Clicks and double-clicks work through `QTest`.
+- Tests never use the real Trash: `finder.trash` is replaced by a function that deletes the test
+  file.
 - Pixel checks multiply by the image's device pixel ratio and compare `rgb()` values: a `QColor`
   made with `fromHslF` doesn't compare equal to the same colour read back from an image.
 - `tests/helpers.oracle()` totals a tree with plain `lstat`, counting the way `du` does. Most

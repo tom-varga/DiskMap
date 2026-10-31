@@ -2,27 +2,33 @@
 
 from __future__ import annotations
 
+import html
 import logging
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from .. import finder
 from ..scan import access, store, volumes, walker
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
+from .items import Item, status_text, title
 from .jobs import STATUS_ERROR, JobContext, JobRunner
 from .map_view import MapView
 
@@ -50,6 +56,27 @@ def _load_job(ctx: JobContext, path: Path) -> Tree | None:
         return None
 
 
+def _folder_job(ctx: JobContext, real: str, display: str) -> Tree:
+    # Only the reading happens here; the tree is changed on the GUI thread, which is the one
+    # that reads it to draw the map.
+    return walker.Scanner(real, display_root=display).run()
+
+
+def _save_job(ctx: JobContext, tree: Tree) -> None:
+    store.save(tree)
+
+
+def ancestors(d: Dir) -> list[Dir]:
+    """Return the folders from the root down to ``d``."""
+    chain = []
+    node: Dir | None = d
+    while node is not None:
+        chain.append(node)
+        node = node.parent
+    chain.reverse()
+    return chain
+
+
 class MainWindow(QMainWindow):
     """One scan's map, with the menus to scan again or scan something else."""
 
@@ -61,13 +88,31 @@ class MainWindow(QMainWindow):
         self.root_name = ""
         self._target: tuple[str, str] | None = None
         self._scanner: walker.Scanner | None = None
+        self._summary = ""
+        self._history: list[Dir] = []
+        self._history_pos = -1
+        self._unsaved = False
+        self._rescanning: Dir | None = None
+        self._quick_look: subprocess.Popen[bytes] | None = None
 
         self.map = MapView()
         self.map.topChanged.connect(self._show_location)
+        self.map.hoverChanged.connect(self._show_item)
+        self.map.selectionChanged.connect(self._on_selection)
+        self.map.activated.connect(self._on_activated)
+        self.map.contextRequested.connect(self._on_context)
+
+        self.back_button = QToolButton()
+        self.forward_button = QToolButton()
         self.crumb = QLabel()
-        self.crumb.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.crumb.setTextFormat(Qt.TextFormat.RichText)
+        self.crumb.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        self.crumb.linkActivated.connect(self._on_crumb)
         bar = QHBoxLayout()
-        bar.setContentsMargins(10, 6, 10, 6)
+        bar.setContentsMargins(8, 6, 10, 6)
+        bar.addWidget(self.back_button)
+        bar.addWidget(self.forward_button)
+        bar.addSpacing(6)
         bar.addWidget(self.crumb, 1)
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -92,31 +137,52 @@ class MainWindow(QMainWindow):
         self._progress = QTimer(self, interval=200)
         self._progress.timeout.connect(self._show_progress)
         self._build_menus()
+        self.back_button.setDefaultAction(self.act_back)
+        self.forward_button.setDefaultAction(self.act_forward)
+        self.back_button.setText("‹")
+        self.forward_button.setText("›")
         app = QGuiApplication.instance()
         if isinstance(app, QGuiApplication):
             app.applicationStateChanged.connect(self._on_app_state)
 
     def _build_menus(self) -> None:
-        file_menu = self.menuBar().addMenu("&File")
-        self.act_open = self._action(
-            "Scan Folder…", QKeySequence.StandardKey.Open, self.choose_folder
-        )
-        self.act_startup = self._action(
-            "Scan Startup Disk", "Ctrl+Shift+S", lambda: self.open_path("/")
-        )
-        self.act_rescan = self._action("Rescan", "Ctrl+R", self.rescan)
-        self.act_admin = self._action("Rescan as Administrator…", "Ctrl+Shift+R", self.admin_scan)
-        self.act_stop = self._action("Stop Scan", "Ctrl+.", self.stop_scan)
-        for act in (self.act_open, self.act_startup, None, self.act_rescan, self.act_admin, self.act_stop):  # fmt: skip
-            if act is None:
-                file_menu.addSeparator()
-            else:
-                file_menu.addAction(act)
-        view_menu = self.menuBar().addMenu("&View")
-        self.act_logical = self._action("Show File Lengths Instead of Space Used", None, self._toggle_logical)  # fmt: skip
+        a = self._action
+        self.act_open = a("New Scan…", QKeySequence.StandardKey.New, self.choose_folder)
+        self.act_startup = a("Scan Startup Disk", "Ctrl+Shift+S", lambda: self.open_path("/"))
+        self.act_rescan = a("Rescan", "Ctrl+R", self.rescan)
+        self.act_admin = a("Rescan as Administrator…", None, self.admin_scan)
+        self.act_stop = a("Stop Scan", "Ctrl+.", self.stop_scan)
+        self._menu("&File", [self.act_open, self.act_startup, None, self.act_rescan, self.act_admin, self.act_stop])  # fmt: skip
+
+        self.act_back = a("Back", "Ctrl+[", self.go_back)
+        self.act_forward = a("Forward", "Ctrl+]", self.go_forward)
+        self.act_up = a("Enclosing Folder", "Ctrl+Up", self.go_up)
+        self.act_into = a("Zoom In", "Ctrl+Down", self.zoom_into_selection)
+        self.act_top = a("Show Whole Scan", "Ctrl+Shift+Up", self.go_top)
+        self._menu("&Go", [self.act_back, self.act_forward, None, self.act_up, self.act_into, self.act_top])  # fmt: skip
+
+        self.act_quick_look = a("Quick Look", "Space", self.quick_look)
+        self.act_open_item = a("Open", "Ctrl+O", lambda: self._with_item(lambda i: finder.open_item(i.real_path)))  # fmt: skip
+        self.act_reveal = a("Show in Finder", "Ctrl+Shift+R", lambda: self._with_item(lambda i: finder.reveal(i.real_path)))  # fmt: skip
+        self.act_copy_path = a("Copy Path", "Ctrl+Alt+C", self.copy_path)
+        self.act_rescan_folder = a("Rescan This Folder", "Ctrl+Alt+R", self.rescan_folder)
+        self.act_trash = a("Move to Trash…", "Ctrl+Backspace", self.move_to_trash)
+        self.item_actions = [self.act_quick_look, self.act_open_item, self.act_reveal, self.act_copy_path, None, self.act_rescan_folder, None, self.act_trash]  # fmt: skip
+        self._menu("&Item", self.item_actions)
+
+        self.act_logical = a("Show File Lengths Instead of Space Used", None, self._toggle_logical)
         self.act_logical.setCheckable(True)
-        view_menu.addAction(self.act_logical)
+        self._menu("&View", [self.act_logical])
         self._update_actions()
+
+    def _menu(self, name: str, actions: list[QAction | None]) -> QMenu:
+        menu = self.menuBar().addMenu(name)
+        for act in actions:
+            if act is None:
+                menu.addSeparator()
+            else:
+                menu.addAction(act)
+        return menu
 
     def _action(
         self,
@@ -128,15 +194,43 @@ class MainWindow(QMainWindow):
         if shortcut is not None:
             act.setShortcut(QKeySequence(shortcut))
         act.triggered.connect(slot)
+        self.addAction(act)  # so the shortcut works even while its menu is closed
         return act
 
     def _update_actions(self) -> None:
         busy = self.runner.is_running()
-        for act in (self.act_open, self.act_startup, self.act_rescan, self.act_admin):
-            act.setEnabled(not busy)
-        self.act_rescan.setEnabled(not busy and self._target is not None)
-        self.act_admin.setEnabled(not busy and self._target is not None)
-        self.act_stop.setEnabled(busy and self._scanner is not None)
+        have = self._target is not None
+        for act, on in (
+            (self.act_open, not busy),
+            (self.act_startup, not busy),
+            (self.act_rescan, not busy and have),
+            (self.act_admin, not busy and have),
+            (self.act_stop, busy and self._scanner is not None),
+            (self.act_back, self._history_pos > 0),
+            (self.act_forward, 0 <= self._history_pos < len(self._history) - 1),
+            (self.act_up, self.map.top is not None and self.map.top.parent is not None),
+            (self.act_top, self.map.top is not None and self.map.top.parent is not None),
+        ):
+            act.setEnabled(on)
+        item = self.map.selected if self.tree is not None else None
+        single = item is not None and item.is_single
+        # The scan's own top folder can't be trashed from inside its map.
+        trashable = (
+            item is not None
+            and item.is_single
+            and not busy
+            and not (item.is_folder and item.dir.parent is None)
+        )
+        for act, on in (
+            (self.act_into, item is not None and self._zoom_target(item) is not None),
+            (self.act_quick_look, single),
+            (self.act_open_item, single),
+            (self.act_reveal, item is not None),
+            (self.act_copy_path, item is not None),
+            (self.act_rescan_folder, item is not None and not busy),
+            (self.act_trash, trashable),  # fmt: skip
+        ):
+            act.setEnabled(on)
 
     # Opening and scanning
 
@@ -158,7 +252,7 @@ class MainWindow(QMainWindow):
 
     def choose_folder(self) -> None:
         """Ask for a folder, then scan it."""
-        folder = QFileDialog.getExistingDirectory(self, "Scan Folder", str(Path.home()))
+        folder = QFileDialog.getExistingDirectory(self, "New Scan", str(Path.home()))
         if folder:
             self.open_path(folder)
 
@@ -204,6 +298,12 @@ class MainWindow(QMainWindow):
         if job_id == "load" and payload is None:
             QTimer.singleShot(0, self._scan)  # the runner is still finishing this job
             return
+        if job_id == "rescan-folder":
+            assert isinstance(payload, Tree)
+            self._replace_folder(payload)
+            return
+        if job_id == "save":
+            return
         assert isinstance(payload, Tree)
         if payload.cancelled:
             return
@@ -212,38 +312,242 @@ class MainWindow(QMainWindow):
     def _on_finished(self, job_id: str, status: int, elapsed_ms: int) -> None:
         self._progress.stop()
         self._scanner = None
+        self._rescanning = None
         if status == STATUS_ERROR:
             err = self.runner.last_error
             if not isinstance(err, access.AdminScanCancelled):
-                QMessageBox.warning(self, "DiskMap", f"The scan didn't finish:\n\n{err}")
+                QMessageBox.warning(self, "DiskMap", f"That didn't finish:\n\n{err}")
         self.map.set_message("")
         if self.tree is None and job_id != "load":
-            self.map.set_message("Nothing scanned yet. Choose File › Scan Folder…")
-        self.show_summary()
+            self.map.set_message("Nothing scanned yet. Choose File › New Scan…")
         self._update_actions()
+        if self._unsaved and job_id != "save":
+            self._save()
+        # After a save the status bar still says what changed; just keep the summary up to date.
+        self.show_summary(show=job_id != "save")
 
     def show_tree(self, tree: Tree) -> None:
         """Show a scan's result."""
         self.tree = tree
+        self._history = []
+        self._history_pos = -1
         self.map.root_label = self.root_name
         self.map.set_tree(tree)
         self.show_summary()
 
+    def _save(self) -> None:
+        """Save the tree after a change, in the background."""
+        if self.tree is None:
+            return
+        if self.runner.is_running():
+            self._unsaved = True
+            return
+        self._unsaved = False
+        self.runner.start("save", "save scan", _save_job, self.tree)
+        self._update_actions()
+
+    # Moving around
+
+    def zoom_to(self, d: Dir, record: bool = True) -> None:
+        """Show folder ``d``, remembering where the map was for Back."""
+        if d is self.map.top:
+            return
+        if record:
+            if self._history_pos < 0 and self.map.top is not None:
+                self._history = [self.map.top]
+                self._history_pos = 0
+            del self._history[self._history_pos + 1 :]
+            self._history.append(d)
+            self._history_pos = len(self._history) - 1
+        self.map.set_top(d)
+
+    def go_back(self) -> None:
+        """Show the folder shown before."""
+        if self._history_pos > 0:
+            self._history_pos -= 1
+            self.zoom_to(self._history[self._history_pos], record=False)
+
+    def go_forward(self) -> None:
+        """Undo Back."""
+        if 0 <= self._history_pos < len(self._history) - 1:
+            self._history_pos += 1
+            self.zoom_to(self._history[self._history_pos], record=False)
+
+    def go_up(self) -> None:
+        """Show the folder that holds the current one."""
+        top = self.map.top
+        if top is not None and top.parent is not None:
+            self.zoom_to(top.parent)
+
+    def go_top(self) -> None:
+        """Show the whole scan."""
+        if self.tree is not None:
+            self.zoom_to(self.tree.root)
+
+    def _zoom_target(self, item: Item) -> Dir | None:
+        d = item.dir
+        return d if d is not self.map.top else None
+
+    def zoom_into_selection(self) -> None:
+        """Show the selected folder, or the folder holding the selected file."""
+        item = self.map.selected
+        target = self._zoom_target(item) if item is not None else None
+        if target is not None:
+            self.zoom_to(target)
+
+    def _on_activated(self, item: Item) -> None:
+        target = self._zoom_target(item)
+        if target is not None:
+            self.zoom_to(target)
+
+    def _on_crumb(self, link: str) -> None:
+        top = self.map.top
+        if top is not None:
+            self.zoom_to(ancestors(top)[int(link)])
+
+    # Acting on the selected item
+
+    def _with_item(self, fn: Callable[[Item], object]) -> None:
+        item = self.map.selected
+        if item is not None:
+            fn(item)
+
+    def _on_context(self, item: Item, pos: QPoint) -> None:
+        self.item_menu(item).exec(pos)
+
+    def item_menu(self, item: Item) -> QMenu:
+        """Return the right-click menu for ``item`` (already selected)."""
+        menu = QMenu(self)
+        self._update_actions()
+        if self._zoom_target(item) is not None:
+            menu.addAction(self.act_into)
+            menu.addSeparator()
+        for act in self.item_actions:
+            if act is None:
+                menu.addSeparator()
+            elif act.isEnabled():
+                menu.addAction(act)
+        return menu
+
+    def quick_look(self) -> None:
+        """Show the selected item in Quick Look, or close Quick Look if it's open."""
+        if self._quick_look is not None and self._quick_look.poll() is None:
+            self._quick_look.terminate()
+            self._quick_look = None
+            return
+        item = self.map.selected
+        if item is not None and item.is_single:
+            self._quick_look = finder.quick_look(item.real_path)
+
+    def copy_path(self) -> None:
+        """Copy the selected item's path."""
+        item = self.map.selected
+        if item is not None:
+            QGuiApplication.clipboard().setText(item.real_path)
+
+    def rescan_folder(self) -> None:
+        """Scan the selected folder (or the one holding the selected file) again."""
+        item = self.map.selected
+        if item is None or self.tree is None or self.runner.is_running():
+            return
+        d = item.dir
+        self._rescanning = d
+        self.info.setText(f"Rescanning {d.path()}…")
+        self.runner.start(
+            "rescan-folder", f"rescan {d.path()}", _folder_job, self.tree.real_path(d), d.path()
+        )
+        self._update_actions()
+
+    def _replace_folder(self, fresh: Tree) -> None:
+        old, tree = self._rescanning, self.tree
+        if old is None or tree is None or fresh.cancelled:
+            return
+        # Folders inside the old one are replaced too: find them again by path.
+        top_path = self.map.top.path() if self.map.top is not None else ""
+        history = [d.path() for d in self._history]
+        tree.replace(old, fresh.root)
+        tree.mounts = sorted({*tree.mounts, *fresh.mounts})
+        self._history = [d for p in history if (d := tree.find(p)) is not None]
+        self._history_pos = min(self._history_pos, len(self._history) - 1)
+        self.map.top = tree.find(top_path) or fresh.root
+        self.map.refresh()
+        self._unsaved = True
+
+    def move_to_trash(self) -> None:
+        """Move the selected file or folder to the Trash, after asking."""
+        item = self.map.selected
+        tree = self.tree
+        if item is None or tree is None or not item.is_single or self.runner.is_running():
+            return
+        if item.is_folder and item.dir.parent is None:
+            return
+        what = "folder" if item.is_folder else "file"
+        answer = QMessageBox.question(
+            self,
+            "Move to Trash",
+            f"Move the {what} “{item.name}” ({fmt_size(item.size)}) to the Trash?\n\n"
+            f"{item.real_path}\n\nYou can put it back from the Trash.",
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            finder.trash(item.real_path)
+        except OSError as e:
+            QMessageBox.warning(self, "Move to Trash", str(e))
+            return
+        if item.is_folder:
+            if self.map.top is not None and item.dir in ancestors(self.map.top):
+                self.map.top = item.dir.parent
+            self._history = [d for d in self._history if item.dir not in ancestors(d)]
+            self._history_pos = min(self._history_pos, len(self._history) - 1)
+            tree.remove_dir(item.dir)
+        else:
+            tree.remove_file(item.dir, item.index)
+        self.map.select(None)
+        self.map.refresh()
+        self.info.setText(f"Moved {title(item)} to the Trash, freeing up to {fmt_size(item.size)}.")
+        self._save()
+
     # What's shown around the map
 
     def _show_location(self, d: Dir | None) -> None:
+        self._update_actions()
         if d is None:
             self.crumb.setText("")
             return
-        names = [self.root_name, *d.parts()]
+        chain = ancestors(d)
+        links = [
+            f"<a href='{i}' style='text-decoration:none'>"
+            f"{html.escape(self.root_name if i == 0 else c.name)}</a>"
+            for i, c in enumerate(chain[:-1])
+        ]
+        here = html.escape(self.root_name if len(chain) == 1 else d.name)
         size = d.logical_size if self.map.logical else d.size
-        self.crumb.setText(f"{'  ›  '.join(names)}   ({fmt_size(size)})")
+        self.crumb.setText(
+            "  ›  ".join([*links, f"<b>{here}</b>"]) + f"&nbsp;&nbsp;&nbsp;({fmt_size(size)})"
+        )
+        self.setWindowTitle(f"DiskMap — {self.root_name if len(chain) == 1 else d.name}")
 
-    def show_summary(self) -> None:
-        """Describe the scan being shown in the status bar."""
+    def _show_item(self, item: Item | None) -> None:
+        if item is None:
+            item = self.map.selected
+        if self.runner.is_running() and self._scanner is not None:
+            return  # the scan's progress owns the status bar
+        self.info.setText(status_text(item) if item is not None else self._summary)
+
+    def _on_selection(self, item: Item | None) -> None:
+        self._update_actions()
+        self._show_item(item)
+
+    def show_summary(self, show: bool = True) -> None:
+        """Describe the scan being shown in the status bar (or just work it out, if not ``show``)."""
         tree = self.tree
         if tree is None:
-            self.info.setText("")
+            self._summary = ""
+            if show:
+                self.info.setText("")
             return
         when = time.strftime("%-d %b %Y %H:%M", time.localtime(tree.scanned_at))
         parts = [
@@ -256,7 +560,9 @@ class MainWindow(QMainWindow):
         denied = sum(1 for d in tree.dirs() if d.error)
         if denied:
             parts.append(f"{fmt_count(denied, 'folder')} couldn't be read")
-        self.info.setText("  ·  ".join(parts))
+        self._summary = "  ·  ".join(parts)
+        if show:
+            self.info.setText(self._summary)
 
     def refresh_access(self) -> None:
         """Show whether the app has Full Disk Access."""

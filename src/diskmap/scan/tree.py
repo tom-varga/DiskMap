@@ -167,6 +167,28 @@ class Tree:
             d.logical_size = sum(d.logical) + sum(c.logical_size for c in d.dirs)
             d.count = len(d.sizes) + sum(c.count for c in d.dirs)
 
+    def remove_file(self, d: Dir, index: int) -> None:
+        """Drop file ``index`` of folder ``d`` (after it was moved to the Trash), updating parents."""
+        names = d.file_names()
+        size, logical = d.sizes[index], d.logical[index]
+        del names[index]
+        d.names = "\0".join(names)
+        # Copies, so a folder never shares arrays it changes (see _EMPTY).
+        d.sizes, d.logical, d.mtimes = (_without(a, index) for a in (d.sizes, d.logical, d.mtimes))
+        _shrink(d, size, logical, 1)
+
+    def remove_dir(self, d: Dir) -> None:
+        """Drop folder ``d`` and everything in it (after it was moved to the Trash).
+
+        Raises:
+            ValueError: for the root, which can't be removed.
+        """
+        parent = d.parent
+        if parent is None:
+            raise ValueError("the root can't be removed")
+        parent.dirs.remove(d)
+        _shrink(parent, d.size, d.logical_size, d.count)
+
     def replace(self, old: Dir, new: Dir) -> None:
         """Put ``new`` (a fresh scan of the same folder) in place of ``old``, updating parents."""
         new.name, new.parent = old.name, old.parent
@@ -182,3 +204,17 @@ class Tree:
             p.logical_size += logical
             p.count += count
             p = p.parent
+
+
+def _without(a: array[int], index: int) -> array[int]:
+    out = array("q", a)
+    del out[index]
+    return out
+
+
+def _shrink(d: Dir | None, size: int, logical: int, count: int) -> None:
+    while d is not None:
+        d.size -= size
+        d.logical_size -= logical
+        d.count -= count
+        d = d.parent

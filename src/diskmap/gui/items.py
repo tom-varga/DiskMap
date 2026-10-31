@@ -1,0 +1,97 @@
+"""What a block of the map stands for, in words: for tooltips, the status bar and menus."""
+
+from __future__ import annotations
+
+import html
+import time
+from dataclasses import dataclass
+
+from ..layout import treemap as tm
+from ..scan.tree import Dir, Tree, join
+from ..units import fmt_count, fmt_size
+
+
+@dataclass(frozen=True)
+class Item:
+    """A file, a folder, or a block of small items, in a tree."""
+
+    kind: int
+    #: FOLDER: the folder. FILE and SMALL: the folder they're in.
+    dir: Dir
+    #: FILE: index into ``dir``'s file arrays. SMALL: how many items. FOLDER: -1.
+    index: int
+    name: str
+    size: int
+    #: Path as shown to the user.
+    path: str
+    #: Path to use on disk.
+    real_path: str
+    #: Modified time, or 0 for a block of small items.
+    mtime: int
+
+    @property
+    def is_folder(self) -> bool:
+        """Return True for a folder."""
+        return self.kind == tm.FOLDER
+
+    @property
+    def is_single(self) -> bool:
+        """Return True for one real file or folder (not a block of small items)."""
+        return self.kind != tm.SMALL
+
+    def key(self) -> tuple[int, int, int]:
+        """Return something that identifies this item across relayouts."""
+        return (self.kind, id(self.dir), self.index)
+
+
+def item_for(box: tm.Box, tree: Tree) -> Item:
+    """Describe what ``box`` stands for."""
+    d = box.dir
+    if box.kind == tm.FOLDER:
+        return Item(tm.FOLDER, d, -1, box.name, box.size, d.path(), tree.real_path(d), d.mtime)
+    if box.kind == tm.FILE:
+        return Item(
+            tm.FILE,
+            d,
+            box.index,
+            box.name,
+            box.size,
+            join(d.path(), [box.name]),
+            join(tree.real_path(d), [box.name]),
+            d.mtimes[box.index],
+        )
+    return Item(tm.SMALL, d, box.index, "", box.size, d.path(), tree.real_path(d), 0)
+
+
+def title(item: Item) -> str:
+    """Return a short name for ``item``."""
+    if item.kind == tm.SMALL:
+        return fmt_count(item.index, "small item")
+    return item.name
+
+
+def status_text(item: Item) -> str:
+    """Return one line for the status bar."""
+    if item.kind == tm.SMALL:
+        return f"{title(item)} in {item.path}  ·  {fmt_size(item.size)}"
+    return f"{item.path}  ·  {fmt_size(item.size)}"
+
+
+def _when(t: int) -> str:
+    return time.strftime("%-d %b %Y %H:%M", time.localtime(t)) if t > 0 else "—"
+
+
+def tooltip_html(item: Item) -> str:
+    """Return the hover text: name, size, contents, modified date and full path."""
+    rows = [("Size", fmt_size(item.size))]
+    if item.kind == tm.FOLDER:
+        rows.append(("Contains", fmt_count(item.dir.count, "file")))
+    if item.kind != tm.SMALL:
+        rows.append(("Modified", _when(item.mtime)))
+    rows.append(("Full Path" if item.kind != tm.SMALL else "In", item.path))
+    body = "".join(
+        f"<tr><td style='color:gray; padding-right:8px' align=right>{k}</td>"
+        f"<td>{html.escape(v)}</td></tr>"
+        for k, v in rows
+    )
+    return f"<b>{html.escape(title(item))}</b><table cellspacing=0>{body}</table>"

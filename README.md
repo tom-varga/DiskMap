@@ -3,8 +3,8 @@
 See where disk space goes, as a zoomable map of nested blocks sized by how much space each folder
 and file uses.
 
-**Status:** the scanner, the command line and a first map window work. Clicking, zooming and
-hovering come next; see [the plan](docs/PLAN.md).
+**Status:** the scanner, the command line and the map work, including hovering, zooming, Quick
+Look and Move to Trash. The home screen comes next; see [the plan](docs/PLAN.md).
 
 - **Fast:** a whole Macintosh HD (2.9 million entries) scans in about 12 seconds, reading folders
   with macOS's bulk directory call from 8 threads.

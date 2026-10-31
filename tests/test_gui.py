@@ -80,7 +80,7 @@ def test_first_open_scans_and_saves(qtbot, window: MainWindow, sample: Path):
     assert window.tree is not None
     assert window.tree.root.count == 7
     assert store.path_for(str(sample)).exists()
-    assert window.crumb.text().startswith("sample   (")
+    assert window.crumb.text().startswith("<b>sample</b>")
     assert "Scanned" in window.info.text() and "7 files" in window.info.text()
     assert window.windowTitle() == "DiskMap — sample"
 
