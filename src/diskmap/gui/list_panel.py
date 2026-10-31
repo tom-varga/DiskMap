@@ -1,7 +1,9 @@
 """The panel beside the map: lists that help find what to clean up.
 
-For now it has one tab, **Largest**: the largest files in a folder, with size and age filters.
-Later milestones add tabs for kinds of file, changes since an earlier scan, and duplicates.
+- **Largest:** the largest files in a folder, with size and age filters.
+- **Kinds:** how much of each kind of file a folder holds; choosing one lights it up on the map.
+
+Later milestones add tabs for changes since an earlier scan, and duplicates.
 
 The panel lists one folder (its scope): always the one the map shows. Pointing at a row points the
 file out on the map; double-clicking a row zooms the map into the file's folder.
@@ -10,9 +12,10 @@ file out on the map; double-clicking a row zooms the map into the file's folder.
 from __future__ import annotations
 
 import time
+from functools import cache
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
-from PySide6.QtGui import QShowEvent
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QPainter, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -25,10 +28,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..layout import kinds
 from ..layout.ignore import NOTHING, Ignore
+from ..layout.kinds import KindIndex, Totals
 from ..layout.largest import FileRef, largest_files
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
+from . import colours
 
 YEAR = 365.25 * 24 * 3600
 #: (label, bytes) for the size filter; the default is marked by DEFAULT_SIZE.
@@ -145,6 +151,78 @@ class LargestTab(QWidget):
         return row.ref if isinstance(row, _Row) and row.isSelected() else None
 
 
+class KindsTab(QWidget):
+    """How much of each kind of file the panel's folder holds."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.kinds = QTreeWidget()
+        self.kinds.setHeaderLabels(["Kind", "Size", "Share"])
+        self.kinds.setRootIsDecorated(False)
+        self.kinds.setUniformRowHeights(True)
+        self.kinds.setIconSize(QSize(14, 14))
+        header = self.kinds.header()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.resizeSection(1, 80)
+        header.resizeSection(2, 60)
+        self.summary = QLabel()
+        self.summary.setStyleSheet("color: gray")
+        self.summary.setWordWrap(True)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 6, 6, 6)
+        box.addWidget(self.kinds, 1)
+        box.addWidget(self.summary)
+
+    def fill(self, totals: Totals | None, where: str) -> None:
+        """Show ``totals`` for the folder named ``where`` (None: still being worked out)."""
+        chosen = self.chosen()
+        self.kinds.blockSignals(True)
+        self.kinds.clear()
+        if totals is None:
+            self.summary.setText("Working out the kinds of file…")
+            self.kinds.blockSignals(False)
+            return
+        whole = totals.total or 1
+        for k in sorted(range(kinds.COUNT), key=lambda k: -totals.sizes[k]):
+            size = totals.sizes[k]
+            if not size:
+                continue
+            row = QTreeWidgetItem([kinds.NAMES[k], fmt_size(size), f"{size * 100 / whole:.0f}%"])
+            row.setData(0, Qt.ItemDataRole.UserRole, k)
+            row.setIcon(0, _swatch(k))
+            for column in (1, 2):
+                row.setTextAlignment(
+                    column, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                )
+            self.kinds.addTopLevelItem(row)
+            if k == chosen:
+                row.setSelected(True)
+        self.kinds.blockSignals(False)
+        self.summary.setText(
+            f"{fmt_size(totals.total)} in {where}. Click a kind to light it up on the map."
+        )
+
+    def chosen(self) -> int | None:
+        """Return the kind in the selected row, if any."""
+        rows = self.kinds.selectedItems()
+        return rows[0].data(0, Qt.ItemDataRole.UserRole) if rows else None
+
+
+@cache
+def _swatch(kind: int) -> QIcon:
+    pm = QPixmap(28, 28)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setPen(colours.kind_edge(kind))
+    p.setBrush(colours.kind_shade(kind))
+    p.drawRoundedRect(QRectF(1, 1, 12, 12), 3, 3)
+    p.end()
+    return QIcon(pm)
+
+
 class ListPanel(QWidget):
     """Tabs of lists beside the map, for one folder of the scan."""
 
@@ -156,6 +234,10 @@ class ListPanel(QWidget):
     fileOpened = Signal(object, int)
     #: A row was right-clicked: the file's folder, its index, and where to put a menu.
     contextRequested = Signal(object, int, QPoint)
+    #: A kind was chosen in the Kinds tab (its number), or none was (-1).
+    kindChosen = Signal(int)
+    #: The Kinds tab was shown and needs the kinds worked out.
+    kindsWanted = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -167,10 +249,18 @@ class ListPanel(QWidget):
         #: The folder listed, by path, so it's found again when the tree is changed or replaced.
         self.scope_path = ""
         self._stale = True
+        #: Each folder's totals by kind, once worked out for the tree.
+        self.kind_index: KindIndex | None = None
         self.largest = LargestTab()
+        self.kinds = KindsTab()
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.addTab(self.largest, "Largest")
+        self.tabs.addTab(self.kinds, "Kinds")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self.kinds.kinds.itemSelectionChanged.connect(
+            lambda: self.kindChosen.emit(self._chosen_kind())
+        )
         self.setMinimumWidth(360)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -217,14 +307,49 @@ class ListPanel(QWidget):
         if self._stale:
             self._fill()
 
+    @property
+    def showing_kinds(self) -> bool:
+        """Return True while the Kinds tab is on screen."""
+        return self.isVisible() and self.tabs.currentWidget() is self.kinds
+
+    def set_kind_index(self, index: KindIndex | None) -> None:
+        """Use ``index`` for the Kinds tab (None: it's being worked out)."""
+        self.kind_index = index
+        self.refresh()
+
+    def clear_kind(self) -> None:
+        """Deselect the kind, after a search took over the map's highlighting."""
+        self.kinds.kinds.blockSignals(True)
+        self.kinds.kinds.clearSelection()
+        self.kinds.kinds.blockSignals(False)
+
+    def _chosen_kind(self) -> int:
+        k = self.kinds.chosen()
+        return -1 if k is None else k
+
+    def _tab_changed(self) -> None:
+        if self.showing_kinds and (
+            self.kind_index is None or self.kind_index.tree is not self.tree
+        ):
+            self.kindsWanted.emit()
+        self.refresh()
+
     def _fill(self) -> None:
         self._stale = False
         scope = self.scope
         if self.tree is None or scope is None:
             self.largest.files.clear()
             self.largest.summary.setText("")
+            self.kinds.kinds.clear()
+            self.kinds.summary.setText("")
             return
-        self.largest.fill(self.tree, scope, self.logical, self.ignore, self.root_label)
+        if self.tabs.currentWidget() is self.largest:
+            self.largest.fill(self.tree, scope, self.logical, self.ignore, self.root_label)
+        else:
+            index = self.kind_index
+            usable = index is not None and index.done and index.has(scope)
+            where = scope.path() if scope.parent else self.root_label or scope.name
+            self.kinds.fill(index.totals(scope) if usable and index else None, where)
 
     def clear_choice(self) -> None:
         """Deselect the row, after something else was selected on the map."""

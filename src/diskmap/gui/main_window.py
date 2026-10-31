@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QPoint, Qt, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QGuiApplication, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -27,8 +27,9 @@ from PySide6.QtWidgets import (
 
 from .. import __version__ as APP_VERSION
 from .. import finder
-from ..layout import ignore
+from ..layout import ignore, kinds
 from ..layout import treemap as tm
+from ..layout.kinds import KindHighlight, KindIndex
 from ..layout.search import Matches
 from ..scan import access, store, unseen, volumes, walker
 from ..scan.tree import Dir, Tree, join
@@ -53,6 +54,7 @@ from .map_view import MapView
 from .preferences import PreferencesDialog
 from .progress import ProgressPage
 from .quick_look import QuickLook
+from .slices import Sliced
 from .unseen_dialog import UnseenDialog
 
 log = logging.getLogger("diskmap.gui")
@@ -101,6 +103,11 @@ def _folder_job(ctx: JobContext, real: str, display: str) -> Tree:
 
 def _save_job(ctx: JobContext, tree: Tree) -> None:
     store.save(tree)
+
+
+def _tree_key(tree: Tree | None) -> tuple[int, int, int] | None:
+    """Return something that changes when ``tree`` is replaced or changed (a file trashed)."""
+    return (id(tree), tree.root.size, tree.root.count) if tree is not None else None
 
 
 def ancestors(d: Dir) -> list[Dir]:
@@ -200,6 +207,12 @@ class MainWindow(QMainWindow):
         self.panel.fileHovered.connect(self._list_hovered)
         self.panel.fileOpened.connect(self._list_opened)
         self.panel.contextRequested.connect(self._list_context)
+        self.panel.kindChosen.connect(self._kind_chosen)
+        self.panel.kindsWanted.connect(self._update_kinds)
+        #: Each folder's totals by kind of file, worked out a slice at a time when needed.
+        self.kinds: KindIndex | None = None
+        self._kinds_work = Sliced(self)
+        self._kinds_key: tuple[int, int, int] | None = None
         #: The file chosen in the list, which the map keeps in its spotlight while it's selected.
         self._list_choice: tuple[Dir, int] | None = None
         self.split = QSplitter(Qt.Orientation.Horizontal)
@@ -309,12 +322,26 @@ class MainWindow(QMainWindow):
         self.act_unseen = a("What Wasn't Scanned…", None, self.show_unseen)
         self.act_settings = a("Settings…", QKeySequence.StandardKey.Preferences, self.show_settings)
         self.act_settings.setMenuRole(QAction.MenuRole.PreferencesRole)
+        self.act_colour_folder = a("Folder", None, lambda: self._set_colour_by("folder"))
+        self.act_colour_kind = a("Kind of File", None, lambda: self._set_colour_by("kind"))
+        colour_group = QActionGroup(self)
+        for act in (self.act_colour_folder, self.act_colour_kind):
+            act.setCheckable(True)
+            colour_group.addAction(act)
+        by_kind = self.settings.colour_by == "kind"
+        (self.act_colour_kind if by_kind else self.act_colour_folder).setChecked(True)
         self.act_show_list = a("Show List", "Ctrl+L", self._toggle_list)
         self.act_show_list.setCheckable(True)
         self.act_show_list.setIconText("List")  # the button's label; the menu keeps "Show List"
         self.act_show_list.setChecked(self.settings.show_list)
         self.panel.setVisible(self.settings.show_list)
-        self._menu("&View", [self.act_logical, self.act_hide_ignored, None, self.act_show_list, self.act_unseen, None, self.act_settings])  # fmt: skip
+        view = self._menu("&View", [self.act_logical, self.act_hide_ignored, None])
+        colour_by = view.addMenu("Colour By")
+        colour_by.addActions([self.act_colour_folder, self.act_colour_kind])
+        view.addSeparator()
+        view.addActions([self.act_show_list, self.act_unseen])
+        view.addSeparator()
+        view.addAction(self.act_settings)
 
         self.act_help = a("DiskMap Help", QKeySequence.StandardKey.HelpContents, self.show_help)
         self.act_about = a("About DiskMap", None, self.show_about)
@@ -849,6 +876,7 @@ class MainWindow(QMainWindow):
         )
         self._space = unseen.space(tree) if tree is not None else None
         self.panel.set_tree(tree, self.map.logical, hidden)
+        self._update_kinds()
         extras = []
         if self._space is not None:
             sp = self._space
@@ -959,6 +987,7 @@ class MainWindow(QMainWindow):
         self.finder.set_tree(self.tree, self.map.logical)
 
     def _search_started(self, query: str) -> None:
+        self.panel.clear_kind()
         self._hit_pos = -1
         self._set_search_status(f"Searching for “{query}”…")
         self._update_actions()
@@ -1002,6 +1031,69 @@ class MainWindow(QMainWindow):
         if index < 0:
             return folder_item(self.tree, d, logical)
         return file_item(self.tree, d, index, logical)
+
+    # Colouring by kind of file
+
+    def _set_colour_by(self, how: str) -> None:
+        self.settings.colour_by = how
+        self.settings.save()
+        self._update_kinds()
+
+    def _kinds_needed(self) -> bool:
+        return self.settings.colour_by == "kind" or self.panel.showing_kinds
+
+    def _update_kinds(self) -> None:
+        """Work out the kinds for the tree as it is now, if the map or the list needs them.
+
+        Until a new index is ready the old one stays in use, so the colours don't flicker
+        after a file is trashed.
+        """
+        tree = self.tree
+        current = self.kinds
+        fresh = (
+            current is not None
+            and current.tree is tree
+            and current.logical == self.map.logical
+            and self._kinds_key == _tree_key(tree)
+        )
+        if tree is None:
+            self._kinds_work.cancel()
+            self.kinds = None
+        elif not fresh and self._kinds_needed():
+            index = KindIndex(tree, self.map.logical)
+            key = _tree_key(tree)
+
+            def done() -> None:
+                self.kinds, self._kinds_key = index, key
+                self._show_kinds()
+                chosen = self.panel.kinds.chosen()
+                if chosen is not None:
+                    self._kind_chosen(chosen)  # light it up from the new totals
+
+            self._kinds_work.start(lambda: index.step(2000), done)
+        self._show_kinds()
+
+    def _show_kinds(self) -> None:
+        by_kind = self.settings.colour_by == "kind"
+        self.map.set_kinds(self.kinds if by_kind else None)
+        self.panel.set_kind_index(self.kinds)
+
+    def _kind_chosen(self, kind: int) -> None:
+        """Light up a kind of file on the map, or stop (``kind`` -1)."""
+        if kind < 0 or self.kinds is None:
+            if self.map.matches is not None and not self.finder.query:
+                self.map.set_matches(None)
+                self._set_search_status("")
+            return
+        self.search.clear()  # one highlighting at a time
+        self.map.set_matches(KindHighlight(self.kinds, kind))
+        top = self.map.top or self.kinds.tree.root
+        share = self.kinds.totals(top)
+        where = top.path() if top.parent else self.root_name
+        self._set_search_status(
+            f"{kinds.NAMES[kind]}: {fmt_size(share.sizes[kind])} of {fmt_size(share.total)} "
+            f"in {where}, lit up"
+        )
 
     # The list panel
 

@@ -15,9 +15,26 @@ import heapq
 import re
 from dataclasses import dataclass, field
 from itertools import count
+from typing import Protocol
 
 from ..scan.tree import Dir, Tree
 from . import treemap as tm
+
+
+class Highlight(Protocol):
+    """Something the map can light up, dimming the rest: a search's matches, or a kind of file."""
+
+    #: Whether lit blocks get an outline as well.
+    outlined: bool
+
+    def holds(self, d: Dir) -> bool:
+        """Return True if folder ``d`` holds something lit."""
+        ...
+
+    def lit(self, box: tm.Box, siblings: list[tm.Box]) -> bool:
+        """Return True if block ``box`` stands for something lit, and nothing else."""
+        ...
+
 
 #: Matches kept for going from one to the next, largest first. The counts cover every match.
 MAX_HITS = 10_000
@@ -60,6 +77,8 @@ class Hit:
 class Matches:
     """What a search found."""
 
+    outlined: bool = field(default=True, init=False)
+
     query: str
     #: Matching files, by folder: their indexes into the folder's file arrays.
     files: dict[Dir, set[int]] = field(default_factory=dict)
@@ -76,6 +95,10 @@ class Matches:
     def folders(self) -> int:
         """Return how many folders the matches are in."""
         return len(set(self.files) | {d.parent for d in self.dirs if d.parent})
+
+    def holds(self, d: Dir) -> bool:
+        """Return True if folder ``d`` is a match or holds one."""
+        return d in self.holding
 
     def inside_match(self, d: Dir) -> bool:
         """Return True if ``d`` is a matching folder or inside one."""

@@ -16,6 +16,7 @@ src/diskmap/
     ignore.py       the ignore list: name patterns and folder paths -> Ignore
     search.py       Search: names matching a query, done a slice at a time; Matches.lit() (no Qt)
     largest.py      largest_files(): the largest files under a folder, with filters (no Qt)
+    kinds.py        kinds of file: rules, KindIndex (totals per folder), KindHighlight (no Qt)
   gui/
     __init__.py     run_gui()
     main_window.py  pages (home, progress, map), menus, history; runs jobs on the JobRunner
@@ -29,9 +30,10 @@ src/diskmap/
     hover_card.py   HoverCard: the card beside the mouse, with folder and file icons
     find.py         SearchField and Finder: runs a search in slices on the GUI thread
     action_button.py  ActionButton: a native push button that stands for a QAction
-    list_panel.py   ListPanel beside the map: the Largest tab (later Kinds, Changes, Duplicates)
+    list_panel.py   ListPanel beside the map: the Largest and Kinds tabs (later Changes, Duplicates)
+    slices.py       Sliced: runs long work a slice at a time on the GUI thread
     quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
-    colours.py      one hue per top-level folder, shaded by depth
+    colours.py      one hue per top-level folder, shaded by depth; one colour per kind of file
     jobs.py         JobRunner (single-slot, from MediaRater)
   scan/             pure Python, no Qt
     bulk.py         getattrlistbulk() through ctypes: one call reads many entries
@@ -269,6 +271,16 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   cached: a dimmed rectangle with a hole, and an outline grown to at least 12 points.
   `box_holding()` finds the block that shows a file: its own, or the small-items block or the
   too-small folder it's merged into.
+- **Kinds of file** (`layout/kinds.py`): a package or special folder (`.app`, `.photoslibrary`,
+  `Caches`, `node_modules`) gives everything in it one kind, the outermost deciding; otherwise
+  the extension does. `KindIndex` totals each folder by kind, children first, in one flat
+  `array('q')` of 9 numbers per folder: 0.6 s and about 66 MB for the whole disk. It's built only
+  when the colours or the Kinds tab need it, in `Sliced` slices, and rebuilt when the tree's size
+  or count changes. The old index stays in use meanwhile, so the colours don't flicker.
+  - **Keying rows by `Dir`, not `id(d)`,** saved 14 MB: `Dir` hashes by identity, and `id()`
+    makes a new int object for every folder.
+  - **Lighting up a kind** reuses search's overlay through the `Highlight` protocol
+    (`holds`, `lit`, `outlined`). Kinds aren't outlined: thousands of outlines are noise.
 - **Search highlighting is its own pixmap** over the map: dim everywhere, then cleared over each
   match and over the title strips of folders holding matches. Searching never redraws the map.
 - **`qlmanage -p` crashes on every movie on macOS 27,** with an exception in AVKit

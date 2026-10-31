@@ -29,6 +29,8 @@ class Settings:
     window_geometry: str = ""
     #: Keep earlier scans of each root when a new one replaces it, for comparing later.
     keep_earlier_scans: bool = True
+    #: Colour the map by "folder" (each top-level folder its own colour) or by "kind" of file.
+    colour_by: str = "folder"
     #: Show the list panel beside the map, and how wide it was last (0: not yet set).
     show_list: bool = False
     list_width: int = 0
@@ -61,6 +63,9 @@ class Settings:
             show_list = data.get("show_list")
             if isinstance(show_list, bool):
                 s.show_list = show_list
+            colour_by = data.get("colour_by")
+            if colour_by in ("folder", "kind"):
+                s.colour_by = colour_by
             width = data.get("list_width")
             if isinstance(width, int) and not isinstance(width, bool):
                 s.list_width = width

@@ -28,7 +28,8 @@ from PySide6.QtWidgets import QWidget
 
 from ..layout import treemap as tm
 from ..layout.ignore import NOTHING, Ignore
-from ..layout.search import Matches
+from ..layout.kinds import KindIndex
+from ..layout.search import Highlight
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
 from . import colours
@@ -85,8 +86,10 @@ class MapView(QWidget):
         self._groups: dict[Dir, int] = {}
         self._pixmap: QPixmap | None = None
         #: The current search's results, and its cached highlighting.
-        self.matches: Matches | None = None
+        self.matches: Highlight | None = None
         self._overlay: QPixmap | None = None
+        #: Colour by kind of file with this index, or by top-level folder when None.
+        self.kinds: KindIndex | None = None
         #: A file (folder, index) or folder (folder, -1) to point out, such as a row of the list.
         self.spotlight: tuple[Dir, int] | None = None
         self._message = ""
@@ -152,8 +155,8 @@ class MapView(QWidget):
         self._selected = None
         self.update()
 
-    def set_matches(self, matches: Matches | None) -> None:
-        """Highlight a search's matches, dimming the rest of the map (None: no search)."""
+    def set_matches(self, matches: Highlight | None) -> None:
+        """Light up a search's matches or a kind of file, dimming the rest of the map (None: off)."""
         self.matches = matches
         self._overlay = None
         self.update()
@@ -202,6 +205,13 @@ class MapView(QWidget):
                 small = next((c for c in box.children if c.kind == tm.SMALL), None)
                 return small or box
             box = inner
+
+    def set_kinds(self, kinds: KindIndex | None) -> None:
+        """Colour by kind of file using ``kinds`` (None: by top-level folder), and draw again."""
+        if kinds is not self.kinds:
+            self.kinds = kinds
+            self._pixmap = None
+            self.update()
 
     def set_spotlight(self, spot: tuple[Dir, int] | None) -> None:
         """Point out a file or folder on the map: (folder, file index), or (folder, -1)."""
@@ -458,7 +468,7 @@ class MapView(QWidget):
         def visit(box: tm.Box, siblings: list[tm.Box]) -> None:
             if matches.lit(box, siblings):
                 lit.append(box)
-            elif box.kind == tm.FOLDER and box.dir in matches.holding:
+            elif box.kind == tm.FOLDER and matches.holds(box.dir):
                 # Holds matches: its title stays readable, and its contents are looked at in turn.
                 clear(QRectF(box.x, box.y, box.w, STYLE.header if box.titled else box.h))
                 for c in box.children:
@@ -472,10 +482,11 @@ class MapView(QWidget):
         visit(root, [root])
         for b in lit:
             clear(QRectF(b.x, b.y, b.w, b.h))
-        p.setPen(QPen(_MATCH, 2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        for b in lit:
-            p.drawRect(QRectF(b.x, b.y, b.w, b.h).adjusted(1, 1, -1, -1))
+        if matches.outlined:
+            p.setPen(QPen(_MATCH, 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for b in lit:
+                p.drawRect(QRectF(b.x, b.y, b.w, b.h).adjusted(1, 1, -1, -1))
         p.end()
         return pm
 
@@ -495,14 +506,19 @@ class MapView(QWidget):
         if box is not None:
             p = QPainter(pm)
             p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-            _Painter(p, self._font, self._small_font).paint(box)
+            _Painter(p, self._font, self._small_font, self.kinds).paint(box)
             p.end()
         return pm
 
 
 class _Painter:
-    def __init__(self, p: QPainter, font: QFont, small_font: QFont) -> None:
+    """Draws the blocks: coloured by top-level folder, or by kind of file when given ``kinds``."""
+
+    def __init__(
+        self, p: QPainter, font: QFont, small_font: QFont, kinds: KindIndex | None = None
+    ) -> None:
         self.p = p
+        self.kinds = kinds
         self.font = font
         self.small_font = small_font
         self.fm = QFontMetricsF(font)
@@ -523,11 +539,23 @@ class _Painter:
             else:
                 self.extra(b)
 
+    def _most(self, d: Dir) -> int | None:
+        """Return the kind ``d`` holds most of, when colouring by kind."""
+        return self.kinds.totals(d).most() if self.kinds is not None else None
+
     def folder(self, b: tm.Box) -> None:
         p = self.p
         r = QRectF(b.x, b.y, b.w, b.h)
-        p.fillRect(r, colours.folder_fill(b.group, b.depth))
-        p.setPen(QPen(colours.folder_edge(b.group), 0))
+        if self.kinds is None:
+            fill, edge = colours.folder_fill(b.group, b.depth), colours.folder_edge(b.group)
+        else:
+            # Folders are grey, so the files' kinds stand out. One too small to show what's in
+            # it takes the colour of the kind it holds most of.
+            k = None if b.children else self._most(b.dir)
+            fill = colours.folder_fill(-1, b.depth) if k is None else colours.kind_shade(k)
+            edge = colours.folder_edge(-1) if k is None else colours.kind_edge(k)
+        p.fillRect(r, fill)
+        p.setPen(QPen(edge, 0))
         p.drawRect(r.adjusted(0, 0, -1, -1))
         if b.titled and b.w > 24:
             self.label(
@@ -549,14 +577,20 @@ class _Painter:
                 r.bottomLeft(),
             ]
         )
+        if self.kinds is None:
+            top, bottom = colours.file_fill(b.group), colours.file_shade(b.group)
+            edge = colours.file_edge(b.group)
+        else:
+            k = self.kinds.file_kind(b.dir, b.name)
+            top, bottom, edge = colours.kind_fill(k), colours.kind_shade(k), colours.kind_edge(k)
         grad = QLinearGradient(r.topLeft(), r.bottomLeft())
-        grad.setColorAt(0, colours.file_fill(b.group))
-        grad.setColorAt(1, colours.file_shade(b.group))
-        p.setPen(QPen(colours.file_edge(b.group), 0))
+        grad.setColorAt(0, top)
+        grad.setColorAt(1, bottom)
+        p.setPen(QPen(edge, 0))
         p.setBrush(QBrush(grad))
         p.drawPolygon(page)
         if fold:
-            p.setBrush(colours.file_shade(b.group))
+            p.setBrush(bottom)
             p.drawPolygon(
                 QPolygonF(
                     [
@@ -573,8 +607,13 @@ class _Painter:
     def small(self, b: tm.Box) -> None:
         p = self.p
         r = QRectF(b.x, b.y, b.w, b.h)
-        p.fillRect(r, colours.file_shade(b.group))
-        p.fillRect(r, QBrush(colours.file_edge(b.group), Qt.BrushStyle.BDiagPattern))
+        k = self._most(b.dir)
+        if k is None:
+            fill, hatch = colours.file_shade(b.group), colours.file_edge(b.group)
+        else:
+            fill, hatch = colours.kind_shade(k), colours.kind_edge(k)
+        p.fillRect(r, fill)
+        p.fillRect(r, QBrush(hatch, Qt.BrushStyle.BDiagPattern))
         if b.w > 70 and b.h > 26:
             self.centred(r, fmt_count(b.index, "small item"), fmt_size(b.size))
 

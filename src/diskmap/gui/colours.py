@@ -1,4 +1,4 @@
-"""The map's colours: one hue per top-level folder, shaded by depth."""
+"""The map's colours: one hue per top-level folder, shaded by depth, or one per kind of file."""
 
 from __future__ import annotations
 
@@ -64,3 +64,46 @@ def file_edge(group: int) -> QColor:
     """Return the outline colour for a file tile."""
     h = _hue(group)
     return QColor.fromHslF(0, 0, 0.55) if h is None else QColor.fromHslF(h, 0.35, 0.50)
+
+
+# Colouring by kind of file (see diskmap.layout.kinds), in kind order. Mostly the Okabe-Ito
+# palette, which stays distinct for the common kinds of colour blindness. Video and Photos, the
+# largest kinds on most Macs, are as far apart as it allows (vermilion and yellow); Archives is
+# brown, Caches a dark slate, and Other light grey.
+KIND_BASES = (
+    QColor("#d55e00"),  # Video: vermilion
+    QColor("#f0e442"),  # Photos and Images: yellow
+    QColor("#cc79a7"),  # Music and Audio: reddish purple
+    QColor("#0072b2"),  # Documents: blue
+    QColor("#8c6d46"),  # Archives and Disk Images: brown
+    QColor("#56b4e9"),  # Apps: sky blue
+    QColor("#009e73"),  # Developer: bluish green
+    QColor("#5f6b73"),  # Caches: slate
+    QColor("#b4b4b4"),  # Other: grey
+)
+
+
+def _towards_white(c: QColor, amount: float) -> QColor:
+    return QColor.fromRgbF(
+        c.redF() + (1 - c.redF()) * amount,
+        c.greenF() + (1 - c.greenF()) * amount,
+        c.blueF() + (1 - c.blueF()) * amount,
+    )
+
+
+@cache
+def kind_fill(kind: int) -> QColor:
+    """Return the top of a file tile's gradient when colouring by kind: light enough for text."""
+    return _towards_white(KIND_BASES[kind], 0.45)
+
+
+@cache
+def kind_shade(kind: int) -> QColor:
+    """Return the bottom of a file tile's gradient when colouring by kind."""
+    return _towards_white(KIND_BASES[kind], 0.22)
+
+
+@cache
+def kind_edge(kind: int) -> QColor:
+    """Return a file tile's outline when colouring by kind."""
+    return KIND_BASES[kind].darker(150)

@@ -56,9 +56,37 @@ nothing.
 - **A file** is a pale tile with a folded corner. Its name and size show when there's room.
 - **Colours** come from the folders directly inside the one you're looking at. Everything inside
   the largest is green, the next teal, then blue, purple and so on. Zoom into a folder and its own
-  subfolders get a colour each.
+  subfolders get a colour each. To colour by kind of file instead, see below.
 - **Hatched blocks** stand for many items too small to draw on their own. The block says how many
   and how much space they use together. Zoom in to see them.
+
+### Colouring by kind of file
+
+Choose **View ▸ Colour By ▸ Kind of File** to colour every file by what it is, so you can see at a
+glance that a folder is mostly video, or mostly caches. Folders turn grey, so the files stand out.
+**View ▸ Colour By ▸ Folder** goes back to the usual colours. DiskMap remembers which you chose.
+
+| Colour | Kind |
+|---|---|
+| Vermilion | Video |
+| Yellow | Photos and Images |
+| Pink | Music and Audio |
+| Blue | Documents (PDFs, Office and iWork files, text, e-books, mail) |
+| Brown | Archives and Disk Images (zip, dmg, iso, Docker's disk) |
+| Sky blue | Apps (and installers) |
+| Green | Developer (code libraries, `.git`, `node_modules`, Xcode's DerivedData) |
+| Slate | Caches (anything in a `Caches` or `.cache` folder) |
+| Grey | Other |
+
+- **A file's kind** comes from its extension, except inside an app, a library or a special
+  folder: everything in an `.app` is Apps, everything in a Photos library is Photos and Images,
+  and everything in a `Caches` folder is Caches.
+- **A folder too small to show its contents,** or a block of small items, takes the colour of the
+  kind it holds most of.
+
+The **Kinds** tab of the list beside the map (⌘L) shows how much of each kind the folder on the map
+holds, largest first. Click a kind to light it up on the map: its files stay bright and everything
+else dims. Click it again, or start a search, to stop.
 
 When the map shows a whole disk, it has extra blocks beside the disk's contents:
 

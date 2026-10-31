@@ -461,7 +461,7 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
     - **With the map:** selecting a row selects its block, zooming to its folder if the block is
       too small to see. Space, the context menu and Move to Trash work in the list as on the map,
       and the list updates after a trash.
-12. **Colour by kind** (feature 3):
+12. **Colour by kind** (feature 3). **Built 2026-10-31.**
     - View ▸ Colour By ▸ **Folder** (today's colours, the default) or **Kind of File**.
     - **Kinds,** from the extension, or from the package a file is in:
       - Video
