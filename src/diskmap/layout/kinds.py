@@ -1,4 +1,4 @@
-"""Kinds of file: video, photos, music, and so on, for colouring the map and totalling by kind.
+"""Kinds of file: video, photos, music, and so on, for coloring the map and totalling by kind.
 
 A file's kind comes from the folder it's in when that folder is special, otherwise from its
 extension:
@@ -8,7 +8,7 @@ extension:
 - **Extensions** decide the rest. Files without a known extension are Other.
 
 :class:`KindIndex` works out how much of each kind every folder holds, once per scan, a slice
-at a time (a whole disk takes about a second). The map then colours a folder too small to show
+at a time (a whole disk takes about a second). The map then colors a folder too small to show
 its contents, or a block of small items, by the kind it holds most of.
 """
 

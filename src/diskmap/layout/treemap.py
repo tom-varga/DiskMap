@@ -76,7 +76,7 @@ class Box:
     name: str = ""
     #: FILE: index into the folder's file arrays. SMALL: how many items were merged.
     index: int = -1
-    #: Colour group: which top-level folder this block is inside, or -1.
+    #: Color group: which top-level folder this block is inside, or -1.
     group: int = -1
     #: FOLDER: whether there was room for the title strip.
     titled: bool = False
@@ -252,9 +252,9 @@ class _Layout:
 
 
 def top_level_groups(root: Dir, logical: bool = False) -> dict[Dir, int]:
-    """Number the root's folders by size, largest first, to pick their colours.
+    """Number the root's folders by size, largest first, to pick their colors.
 
-    Every block inside a top-level folder takes that folder's colour, and keeps it when the map
+    Every block inside a top-level folder takes that folder's color, and keeps it when the map
     zooms in.
     """
     ranked = sorted(root.dirs, key=lambda c: c.logical_size if logical else c.size, reverse=True)
@@ -262,7 +262,7 @@ def top_level_groups(root: Dir, logical: bool = False) -> dict[Dir, int]:
 
 
 def group_of(d: Dir, groups: Mapping[Dir, int]) -> int:
-    """Return the colour group of folder ``d``: that of its top-level ancestor, or -1."""
+    """Return the color group of folder ``d``: that of its top-level ancestor, or -1."""
     node: Dir | None = d
     while node is not None:
         if node in groups:
@@ -287,7 +287,7 @@ def layout(
     """Lay out folder ``top`` and everything in it inside the given rectangle.
 
     Args:
-        groups: colour groups from :func:`top_level_groups` of the whole tree's root.
+        groups: color groups from :func:`top_level_groups` of the whole tree's root.
         ignore: items to merge into an "ignored" block in each folder.
         extras: blocks laid out beside ``top``'s contents, such as free space. The top block's
             size includes them.

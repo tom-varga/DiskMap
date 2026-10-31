@@ -38,7 +38,7 @@ def _pixmap(size: int) -> tuple[QPixmap, QPainter]:
 
 @cache
 def folder_icon(group: int, size: int = ICON) -> QPixmap:
-    """Draw a folder in the colour its blocks have on the map."""
+    """Draw a folder in the color its blocks have on the map."""
     fill = colours.folder_fill(group, 1)
     edge = colours.folder_edge(group)
     pm, p = _pixmap(size)
@@ -60,7 +60,7 @@ def folder_icon(group: int, size: int = ICON) -> QPixmap:
 
 @cache
 def swatch(kind: int, size: int = ICON) -> QPixmap:
-    """Draw a square in the colour of an extra block (free space, not scanned, system)."""
+    """Draw a square in the color of an extra block (free space, not scanned, system)."""
     fill = {tm.FREE: colours.FREE, tm.UNSEEN: colours.UNSEEN, tm.SYSTEM: colours.SYSTEM}[kind]
     pm, p = _pixmap(size)
     p.setPen(QColor(0, 0, 0, 60))

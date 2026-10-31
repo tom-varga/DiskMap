@@ -125,7 +125,7 @@ The CLI is in the README. How the scanner and the map work, and what was learned
 - **The map:**
   - Folders are nested boxes, each with a title bar.
   - Files are tiles that show their name and size when there's room.
-  - Each top-level folder has its own colour: Users green, Applications teal, Library blue, System
+  - Each top-level folder has its own color: Users green, Applications teal, Library blue, System
     purple.
 - **Free Space and Not Scanned blocks** beside the volume's contents. Not Scanned is the space the
   app couldn't see.
@@ -287,7 +287,7 @@ button to go up a level.
   - The layout stops going deeper once a block is under about 4 px.
   - Below that limit, a folder is drawn as one shaded block.
   - Only what can actually be seen is drawn, however many files the folder holds.
-- **Colours:**
+- **Colors:**
   - Each top-level folder of the scan root gets a hue, kept the same when you zoom in.
   - Deeper levels are slightly lighter or darker.
   - Free space is black and Not scanned is grey.
@@ -461,8 +461,8 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
     - **With the map:** selecting a row selects its block, zooming to its folder if the block is
       too small to see. Space, the context menu and Move to Trash work in the list as on the map,
       and the list updates after a trash.
-12. **Colour by kind** (feature 3). **Built 2026-10-31.**
-    - View ▸ Colour By ▸ **Folder** (today's colours, the default) or **Kind of File**.
+12. **Color by kind** (feature 3). **Built 2026-10-31.**
+    - View ▸ Color By ▸ **Folder** (today's colors, the default) or **Kind of File**.
     - **Kinds,** from the extension, or from the package a file is in:
       - Video
       - Photos and Images
@@ -475,18 +475,18 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
       - Other
     - **Packages count as one kind:** everything in a package (`.app`, `.photoslibrary`,
       `.fcpbundle`) takes its kind, so a Photos library is all photos.
-    - **What's coloured:** folder title strips go neutral. Files are coloured by kind, and a block
+    - **What's colored:** folder title strips go neutral. Files are colored by kind, and a block
       of small items by the kind with the most bytes.
     - **Kinds tab:** the total of each kind in the folder shown. Clicking a kind highlights its
       files, using search's highlighting.
     - Totals per kind are worked out once per scan in the background, about 1 s.
-    - The palette must stay distinct for colour-blind viewers, and work in both light and dark.
+    - The palette must stay distinct for color-blind viewers, and work in both light and dark.
 13. **What changed since an earlier scan** (feature 1):
     - File ▸ Compare With ▸ lists the earlier scans of this root with their dates. The earlier
       scan loads in the background, taking about 1 s and 530 MB more memory.
     - **Matching** is by path. Each folder gets its change in size. Files of 1 MB or more get one
       too; smaller changes count only in their folder's total.
-    - **Changes view:** blocks keep their current sizes but are coloured by change:
+    - **Changes view:** blocks keep their current sizes but are colored by change:
       - grown: red, darker for more
       - shrunk: blue
       - new: orange
@@ -554,8 +554,8 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
 - **Name:** keep "DiskMap", or choose another?
 - **Move to Trash in v1:** it's in the plan because cleaning up is usually the next step after
   finding what's big. It's easy to defer.
-- **Default colours:** by top-level folder, or by file type? Planned: folder by default,
+- **Default colors:** by top-level folder, or by file type? Planned: folder by default,
   with kind as a choice in the View menu (milestone 12).
 - **Phase 2 choices to confirm:** how many earlier scans to keep (milestone 9), the default size
-  limits for the list and duplicates, the kinds and their colours, and whether duplicates may ever
+  limits for the list and duplicates, the kinds and their colors, and whether duplicates may ever
   be turned into clones.

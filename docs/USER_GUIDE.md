@@ -51,22 +51,23 @@ nothing.
 ## Reading the map
 
 - **Every block is a folder or a file,** sized by how much space it uses.
-- **A folder** is a coloured box with its name and size in a strip across the top. What's inside
+- **A folder** is a colored box with its name and size in a strip across the top. What's inside
   it is laid out below the strip.
 - **A file** is a pale tile with a folded corner. Its name and size show when there's room.
-- **Colours** come from the folders directly inside the one you're looking at. Everything inside
+- **Colors** come from the folders directly inside the one you're looking at. Everything inside
   the largest is green, the next teal, then blue, purple and so on. Zoom into a folder and its own
-  subfolders get a colour each. To colour by kind of file instead, see below.
+  subfolders get a color each. To color by kind of file instead, see below.
 - **Hatched blocks** stand for many items too small to draw on their own. The block says how many
   and how much space they use together. Zoom in to see them.
 
-### Colouring by kind of file
+### Coloring by kind of file
 
-Choose **View ▸ Colour By ▸ Kind of File** to colour every file by what it is, so you can see at a
-glance that a folder is mostly video, or mostly caches. Folders turn grey, so the files stand out.
-**View ▸ Colour By ▸ Folder** goes back to the usual colours. DiskMap remembers which you chose.
+Click **Color by Kind** at the top right, or choose **View ▸ Color By ▸ Kind of File**, to color
+every file by what it is, so you can see at a glance that a folder is mostly video, or mostly
+caches. Folders turn grey, so the files stand out. Click the button again, or choose **View ▸
+Color By ▸ Folder**, to go back to the usual colors. DiskMap remembers which you chose.
 
-| Colour | Kind |
+| Color | Kind |
 |---|---|
 | Vermilion | Video |
 | Yellow | Photos and Images |
@@ -81,7 +82,7 @@ glance that a folder is mostly video, or mostly caches. Folders turn grey, so th
 - **A file's kind** comes from its extension, except inside an app, a library or a special
   folder: everything in an `.app` is Apps, everything in a Photos library is Photos and Images,
   and everything in a `Caches` folder is Caches.
-- **A folder too small to show its contents,** or a block of small items, takes the colour of the
+- **A folder too small to show its contents,** or a block of small items, takes the color of the
   kind it holds most of.
 
 The **Kinds** tab of the list beside the map (⌘L) shows how much of each kind the folder on the map
@@ -102,7 +103,7 @@ wasn't seen, and how many folders couldn't be read.
 ## Moving around
 
 - **Point at a block** to outline it. Its path and size show in the status bar, and a card appears
-  beside the mouse almost at once. It shows a folder icon in the folder's map colour (or the
+  beside the mouse almost at once. It shows a folder icon in the folder's map color (or the
   file's icon), its size, how many files it holds, when it was modified, and its full path. The
   card follows the mouse from block to block.
 - **Click** to select a block (blue outline). **Escape** clears the selection.
@@ -353,5 +354,5 @@ start, and the map stays as it was.
 **A folder I deleted in Finder is still on the map.** The map is a saved scan. Use **Rescan This
 Folder** (⌥⌘R) on its parent, or **Rescan** (⌘R) for the whole scan.
 
-**The map looks empty or all one colour.** You may be zoomed into a folder with one big item in
+**The map looks empty or all one color.** You may be zoomed into a folder with one big item in
 it. Use **⇧⌘↑** to see the whole scan.

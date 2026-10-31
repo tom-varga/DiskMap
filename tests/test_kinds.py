@@ -1,4 +1,4 @@
-"""Colouring and totalling by kind of file (milestone 12)."""
+"""Coloring and totalling by kind of file (milestone 12)."""
 
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ def test_colour_by_kind_is_remembered_and_drawn(qtbot, window: MainWindow):
     heic = next(b for b in window.map.ensure_layout().walk() if b.name == "c.heic")
     pixel = image.pixelColor(int((heic.x + heic.w / 2) * dpr), int((heic.y + heic.h * 0.8) * dpr))
     shade = colours.kind_shade(kinds.PHOTOS)
-    assert abs(pixel.hueF() - shade.hueF()) < 0.05  # drawn in the photos colour
+    assert abs(pixel.hueF() - shade.hueF()) < 0.05  # drawn in the photos color
     window.act_colour_folder.trigger()
     assert window.map.kinds is None and Settings.load().colour_by == "folder"
 
@@ -170,8 +170,28 @@ def test_kinds_follow_changes_to_the_scan(qtbot, window: MainWindow, sample: Pat
     pictures = window.tree.find(str(sample / "Pictures"))
     window.map.select(window.map.box_for(pictures, pictures.file_names().index("c.heic")))
     window.move_to_trash()
-    assert window.map.kinds is before  # the old colours stay until the new totals are ready
+    assert window.map.kinds is before  # the old colors stay until the new totals are ready
     window._kinds_work.finish()
     assert window.kinds is not before
     assert window.kinds.totals(window.tree.root).total == window.tree.root.size
+    window.act_colour_folder.trigger()
+
+
+@pytest.mark.gui
+def test_colour_by_kind_button(qtbot, window: MainWindow):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    button = window.kind_button
+    assert button.text() == "Color by Kind" and button.isCheckable() and not button.isChecked()
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    window._kinds_work.finish()
+    assert button.isChecked() and window.act_colour_kind.isChecked()
+    assert window.map.kinds is not None and Settings.load().colour_by == "kind"
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)  # again: back to folders
+    assert not button.isChecked() and window.act_colour_folder.isChecked()
+    assert window.map.kinds is None and Settings.load().colour_by == "folder"
+    window.act_colour_kind.trigger()  # the menu moves the button too
+    assert button.isChecked()
+    assert "instead of by folder" in button.toolTip()
     window.act_colour_folder.trigger()

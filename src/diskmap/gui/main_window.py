@@ -186,6 +186,8 @@ class MainWindow(QMainWindow):
         self.search = SearchField()
         bar.addWidget(self.search)
         bar.addSpacing(6)
+        self.kind_button = ActionButton()
+        bar.addWidget(self.kind_button)
         self.list_button = ActionButton()
         bar.addWidget(self.list_button)
         self.finder = Finder(self.search, self)
@@ -261,6 +263,7 @@ class MainWindow(QMainWindow):
         self.admin_button.setDefaultAction(self.act_admin)
         self.locked_button.setDefaultAction(self.act_admin_locked)
         self.list_button.setDefaultAction(self.act_show_list)
+        self.kind_button.setDefaultAction(self.act_colour_toggle)
         # Tooltips go on the actions: a button takes its action's tooltip again whenever the
         # action changes (checked, or new text), dropping one set on the button.
         self.act_show_list.setToolTip(
@@ -330,13 +333,25 @@ class MainWindow(QMainWindow):
             colour_group.addAction(act)
         by_kind = self.settings.colour_by == "kind"
         (self.act_colour_kind if by_kind else self.act_colour_folder).setChecked(True)
+        # The button's on/off twin of the menu's two choices, which can't be switched off by
+        # choosing the one that's already on.
+        self.act_colour_toggle = a(
+            "Color by Kind",
+            None,
+            lambda: self._set_colour_by("kind" if self.act_colour_toggle.isChecked() else "folder"),
+        )
+        self.act_colour_toggle.setCheckable(True)
+        self.act_colour_toggle.setChecked(by_kind)
+        self.act_colour_toggle.setToolTip(
+            "Color files by kind (video, photos, apps…) instead of by folder"
+        )
         self.act_show_list = a("Show List", "Ctrl+L", self._toggle_list)
         self.act_show_list.setCheckable(True)
         self.act_show_list.setIconText("List")  # the button's label; the menu keeps "Show List"
         self.act_show_list.setChecked(self.settings.show_list)
         self.panel.setVisible(self.settings.show_list)
         view = self._menu("&View", [self.act_logical, self.act_hide_ignored, None])
-        colour_by = view.addMenu("Colour By")
+        colour_by = view.addMenu("Color By")
         colour_by.addActions([self.act_colour_folder, self.act_colour_kind])
         view.addSeparator()
         view.addActions([self.act_show_list, self.act_unseen])
@@ -1032,11 +1047,15 @@ class MainWindow(QMainWindow):
             return folder_item(self.tree, d, logical)
         return file_item(self.tree, d, index, logical)
 
-    # Colouring by kind of file
+    # Coloring by kind of file
 
     def _set_colour_by(self, how: str) -> None:
         self.settings.colour_by = how
         self.settings.save()
+        # Keep the menu's choices and the button's toggle in step, whichever was used.
+        self.act_colour_folder.setChecked(how == "folder")
+        self.act_colour_kind.setChecked(how == "kind")
+        self.act_colour_toggle.setChecked(how == "kind")
         self._update_kinds()
 
     def _kinds_needed(self) -> bool:
@@ -1045,7 +1064,7 @@ class MainWindow(QMainWindow):
     def _update_kinds(self) -> None:
         """Work out the kinds for the tree as it is now, if the map or the list needs them.
 
-        Until a new index is ready the old one stays in use, so the colours don't flicker
+        Until a new index is ready the old one stays in use, so the colors don't flicker
         after a file is trashed.
         """
         tree = self.tree

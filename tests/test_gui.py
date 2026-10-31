@@ -41,9 +41,9 @@ def test_map_draws_a_scan(qtbot, sample: Path):
 
     box = view.root_box
     assert box is not None and tm.count(box) > 5
-    # The root's title strip is drawn in the root's folder colour.
+    # The root's title strip is drawn in the root's folder color.
     assert pixel(400, 3) == colours.folder_fill(-1, 0).rgb()
-    # A file tile is drawn in its pale tint, not the folder colour.
+    # A file tile is drawn in its pale tint, not the folder color.
     f = next(b for b in box.walk() if b.kind == tm.FILE and b.w > 30 and b.h > 30)
     inside = image.pixelColor(int((f.x + 10) * dpr), int((f.y + f.h / 2) * dpr))
     assert inside.rgb() != colours.folder_fill(f.group, f.depth - 1).rgb()
@@ -60,7 +60,7 @@ def test_message_replaces_the_map(qtbot, sample: Path):
     assert image.pixelColor(5, 5).rgb() != QColor(colours.FREE).rgb()
 
 
-def test_zooming_in_colours_subfolders_apart(qtbot, sample: Path):
+def test_zooming_in_colors_subfolders_apart(qtbot, sample: Path):
     write(sample / "docs" / "second" / "x.bin", 50_000)
     tree = walker.scan(str(sample))
     view = MapView()
@@ -70,14 +70,14 @@ def test_zooming_in_colours_subfolders_apart(qtbot, sample: Path):
     docs = tree.find(str(sample / "docs"))
     whole = view.ensure_layout()
     inside_docs = {b.group for b in whole.walk() if b.kind == tm.FOLDER and b.depth >= 2}
-    assert len(inside_docs) == 1  # at the top, docs' subfolders share docs' colour
+    assert len(inside_docs) == 1  # at the top, docs' subfolders share docs' color
     with qtbot.waitSignal(view.topChanged):
         view.set_top(docs)
     zoomed = view.ensure_layout()
     assert zoomed.dir is docs
     groups = {b.name: b.group for b in zoomed.children if b.kind == tm.FOLDER}
-    assert sorted(groups.values()) == [0, 1]  # deep and second: a colour each
-    assert groups["deep"] == 0  # the largest gets the first colour
+    assert sorted(groups.values()) == [0, 1]  # deep and second: a color each
+    assert groups["deep"] == 0  # the largest gets the first color
 
 
 def test_first_open_scans_and_saves(qtbot, window: MainWindow, sample: Path):

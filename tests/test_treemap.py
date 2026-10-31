@@ -124,7 +124,7 @@ def test_colour_groups_follow_top_level_folders(tree: Tree):
     assert by_name["me"].group == by_name["photo19.jpg"].group == 1
     assert by_name["Big.app"].group == 0
     assert by_name["top.bin"].group == -1  # directly in the root
-    # Zoomed in, a folder keeps its top-level colour.
+    # Zoomed in, a folder keeps its top-level color.
     me = tree.find("/Users/me")
     zoomed = tm.layout(me, 0, 0, 800, 600, groups=groups)
     assert zoomed.group == 1

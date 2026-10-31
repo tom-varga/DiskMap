@@ -88,7 +88,7 @@ class MapView(QWidget):
         #: The current search's results, and its cached highlighting.
         self.matches: Highlight | None = None
         self._overlay: QPixmap | None = None
-        #: Colour by kind of file with this index, or by top-level folder when None.
+        #: Color by kind of file with this index, or by top-level folder when None.
         self.kinds: KindIndex | None = None
         #: A file (folder, index) or folder (folder, -1) to point out, such as a row of the list.
         self.spotlight: tuple[Dir, int] | None = None
@@ -136,8 +136,8 @@ class MapView(QWidget):
         self.topChanged.emit(d)
 
     def _regroup(self) -> None:
-        # Each folder directly inside the one being shown gets its own colour, so zooming into a
-        # folder colours its subfolders apart rather than all in the parent's colour.
+        # Each folder directly inside the one being shown gets its own color, so zooming into a
+        # folder colors its subfolders apart rather than all in the parent's color.
         self._groups = tm.top_level_groups(self.top, self.logical) if self.top else {}
 
     def set_message(self, text: str) -> None:
@@ -207,7 +207,7 @@ class MapView(QWidget):
             box = inner
 
     def set_kinds(self, kinds: KindIndex | None) -> None:
-        """Colour by kind of file using ``kinds`` (None: by top-level folder), and draw again."""
+        """Color by kind of file using ``kinds`` (None: by top-level folder), and draw again."""
         if kinds is not self.kinds:
             self.kinds = kinds
             self._pixmap = None
@@ -512,7 +512,7 @@ class MapView(QWidget):
 
 
 class _Painter:
-    """Draws the blocks: coloured by top-level folder, or by kind of file when given ``kinds``."""
+    """Draws the blocks: colored by top-level folder, or by kind of file when given ``kinds``."""
 
     def __init__(
         self, p: QPainter, font: QFont, small_font: QFont, kinds: KindIndex | None = None
@@ -540,7 +540,7 @@ class _Painter:
                 self.extra(b)
 
     def _most(self, d: Dir) -> int | None:
-        """Return the kind ``d`` holds most of, when colouring by kind."""
+        """Return the kind ``d`` holds most of, when coloring by kind."""
         return self.kinds.totals(d).most() if self.kinds is not None else None
 
     def folder(self, b: tm.Box) -> None:
@@ -550,7 +550,7 @@ class _Painter:
             fill, edge = colours.folder_fill(b.group, b.depth), colours.folder_edge(b.group)
         else:
             # Folders are grey, so the files' kinds stand out. One too small to show what's in
-            # it takes the colour of the kind it holds most of.
+            # it takes the color of the kind it holds most of.
             k = None if b.children else self._most(b.dir)
             fill = colours.folder_fill(-1, b.depth) if k is None else colours.kind_shade(k)
             edge = colours.folder_edge(-1) if k is None else colours.kind_edge(k)
@@ -646,13 +646,13 @@ class _Painter:
             p.setPen(colours.MUTED_TEXT)
             p.drawText(r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, size)
 
-    def centred(self, r: QRectF, name: str, size: str, colour: QColor | None = None) -> None:
+    def centred(self, r: QRectF, name: str, size: str, color: QColor | None = None) -> None:
         p = self.p
         inner = r.adjusted(4, 0, -4, 0)
         line = self.small_fm.height()
         mid = r.center().y()
         p.setFont(self.small_font)
-        p.setPen(colour or colours.TEXT)
+        p.setPen(color or colours.TEXT)
         text = self.small_fm.elidedText(name, Qt.TextElideMode.ElideMiddle, inner.width())
         p.drawText(
             QRectF(inner.left(), mid - line, inner.width(), line),
@@ -660,7 +660,7 @@ class _Painter:
             text,
         )
         if self.small_fm.horizontalAdvance(size) <= inner.width():
-            p.setPen(colour or colours.MUTED_TEXT)
+            p.setPen(color or colours.MUTED_TEXT)
             p.drawText(
                 QRectF(inner.left(), mid, inner.width(), line), Qt.AlignmentFlag.AlignCenter, size
             )

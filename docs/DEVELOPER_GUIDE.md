@@ -33,7 +33,7 @@ src/diskmap/
     list_panel.py   ListPanel beside the map: the Largest and Kinds tabs (later Changes, Duplicates)
     slices.py       Sliced: runs long work a slice at a time on the GUI thread
     quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
-    colours.py      one hue per top-level folder, shaded by depth; one colour per kind of file
+    colours.py      one hue per top-level folder, shaded by depth; one color per kind of file
     jobs.py         JobRunner (single-slot, from MediaRater)
   scan/             pure Python, no Qt
     bulk.py         getattrlistbulk() through ctypes: one call reads many entries
@@ -130,7 +130,7 @@ Qt.
   - A folder narrower than 4 px either way isn't divided further.
   - Items that would come out under 4×4 px are merged into one hatched "small items" block.
   The whole disk at window size comes to about 4,300 blocks.
-- **Colours:** each folder directly inside the one shown gets a hue, largest first: green, teal,
+- **Colors:** each folder directly inside the one shown gets a hue, largest first: green, teal,
   blue, purple… Everything inside it shares that hue. `MapView._regroup` renumbers the groups
   whenever the shown folder changes, so a zoomed-in folder's subfolders are told apart.
 - **Painting:** `MapView` lays out and paints into a pixmap at the screen's pixel ratio. The pixmap
@@ -186,7 +186,7 @@ The status bar only shows with the map. The Go, Item and View actions only work 
     and follows the mouse with no delay.
   - Clicking, a key, leaving the map, a relayout, or the app going to the background hides it.
   - Values never wrap. A path wider than the screen is shortened in the middle.
-  - Folder icons are drawn in the folder's map colour. File icons come from macOS
+  - Folder icons are drawn in the folder's map color. File icons come from macOS
     (`QFileIconProvider`), looked up once per extension.
 - **Outlines don't redraw the map.** Hover and selection outlines are painted over the cached
   pixmap. Only the old and new outline areas are updated.
@@ -275,8 +275,8 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   `Caches`, `node_modules`) gives everything in it one kind, the outermost deciding; otherwise
   the extension does. `KindIndex` totals each folder by kind, children first, in one flat
   `array('q')` of 9 numbers per folder: 0.6 s and about 66 MB for the whole disk. It's built only
-  when the colours or the Kinds tab need it, in `Sliced` slices, and rebuilt when the tree's size
-  or count changes. The old index stays in use meanwhile, so the colours don't flicker.
+  when the colors or the Kinds tab need it, in `Sliced` slices, and rebuilt when the tree's size
+  or count changes. The old index stays in use meanwhile, so the colors don't flicker.
   - **Keying rows by `Dir`, not `id(d)`,** saved 14 MB: `Dir` hashes by identity, and `id()`
     makes a new int object for every folder.
   - **Lighting up a kind** reuses search's overlay through the `Highlight` protocol
@@ -306,7 +306,7 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 - Tests never use the real Trash: `finder.trash` is replaced by a function that deletes the test
   file.
 - Pixel checks multiply by the image's device pixel ratio and compare `rgb()` values: a `QColor`
-  made with `fromHslF` doesn't compare equal to the same colour read back from an image.
+  made with `fromHslF` doesn't compare equal to the same color read back from an image.
 - `tests/helpers.oracle()` totals a tree with plain `lstat`, counting the way `du` does. Most
   scanner tests compare against it, for both readers and several thread counts.
 - `test_mount_points_are_not_entered` attaches an 8 MB APFS disk image with `hdiutil`.

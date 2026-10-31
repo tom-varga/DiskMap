@@ -173,6 +173,10 @@ def test_context_menu_and_space_in_the_list(qtbot, window: MainWindow, monkeypat
     window.map.leaveEvent(
         QEvent(QEvent.Type.Leave)
     )  # nothing under the mouse: Space previews the selection
+    # A shortcut only fires in the active window, which offscreen windows aren't always yet.
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=3000)
+    t.setFocus()
     QTest.keyClick(t, Qt.Key.Key_Space)
     assert shown and shown[0].endswith("big.bin")
 

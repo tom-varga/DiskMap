@@ -1,4 +1,4 @@
-"""The map's colours: one hue per top-level folder, shaded by depth, or one per kind of file."""
+"""The map's colors: one hue per top-level folder, shaded by depth, or one per kind of file."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _hue(group: int) -> float | None:
 
 @cache
 def folder_fill(group: int, depth: int) -> QColor:
-    """Return a folder's colour. Alternate levels are slightly lighter, to tell them apart."""
+    """Return a folder's color. Alternate levels are slightly lighter, to tell them apart."""
     h = _hue(group)
     light = 0.60 if depth % 2 else 0.54
     if h is None:
@@ -40,14 +40,14 @@ def folder_fill(group: int, depth: int) -> QColor:
 
 @cache
 def folder_edge(group: int) -> QColor:
-    """Return the outline colour for a folder."""
+    """Return the outline color for a folder."""
     h = _hue(group)
     return QColor.fromHslF(0, 0, 0.38) if h is None else QColor.fromHslF(h, 0.45, 0.32)
 
 
 @cache
 def file_fill(group: int) -> QColor:
-    """Return the colour of a file tile: a pale tint of its folder's hue."""
+    """Return the color of a file tile: a pale tint of its folder's hue."""
     h = _hue(group)
     return QColor.fromHslF(0, 0, 0.95) if h is None else QColor.fromHslF(h, 0.40, 0.94)
 
@@ -61,13 +61,13 @@ def file_shade(group: int) -> QColor:
 
 @cache
 def file_edge(group: int) -> QColor:
-    """Return the outline colour for a file tile."""
+    """Return the outline color for a file tile."""
     h = _hue(group)
     return QColor.fromHslF(0, 0, 0.55) if h is None else QColor.fromHslF(h, 0.35, 0.50)
 
 
-# Colouring by kind of file (see diskmap.layout.kinds), in kind order. Mostly the Okabe-Ito
-# palette, which stays distinct for the common kinds of colour blindness. Video and Photos, the
+# Coloring by kind of file (see diskmap.layout.kinds), in kind order. Mostly the Okabe-Ito
+# palette, which stays distinct for the common kinds of color blindness. Video and Photos, the
 # largest kinds on most Macs, are as far apart as it allows (vermilion and yellow); Archives is
 # brown, Caches a dark slate, and Other light grey.
 KIND_BASES = (
@@ -93,17 +93,17 @@ def _towards_white(c: QColor, amount: float) -> QColor:
 
 @cache
 def kind_fill(kind: int) -> QColor:
-    """Return the top of a file tile's gradient when colouring by kind: light enough for text."""
+    """Return the top of a file tile's gradient when coloring by kind: light enough for text."""
     return _towards_white(KIND_BASES[kind], 0.45)
 
 
 @cache
 def kind_shade(kind: int) -> QColor:
-    """Return the bottom of a file tile's gradient when colouring by kind."""
+    """Return the bottom of a file tile's gradient when coloring by kind."""
     return _towards_white(KIND_BASES[kind], 0.22)
 
 
 @cache
 def kind_edge(kind: int) -> QColor:
-    """Return a file tile's outline when colouring by kind."""
+    """Return a file tile's outline when coloring by kind."""
     return KIND_BASES[kind].darker(150)
