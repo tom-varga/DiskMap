@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..layout import treemap as tm
 from ..layout.ignore import NOTHING, Ignore
+from ..layout.search import Hit, Matches
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
 from . import colours
@@ -37,6 +38,9 @@ STYLE = tm.Style(header=15.0, pad=2.0, min_side=4.0)
 _FOLD = 7.0  # size of a file tile's folded corner
 _SELECTED = QColor("#0a84ff")
 _HOVER = QColor(255, 255, 255, 200)
+#: Search: what covers blocks that don't match, and the outline round those that do.
+_DIM = QColor(0, 0, 0, 125)
+_MATCH = QColor("#ffd60a")
 
 
 class MapView(QWidget):
@@ -44,7 +48,8 @@ class MapView(QWidget):
 
     The drawing is cached in a pixmap and redone only when the folder, the size or the tree
     changes. The hover and selection outlines are drawn on top of it, so moving the mouse never
-    redraws the map.
+    redraws the map. A search's highlighting is a second cached pixmap between the two: it dims
+    everything but the matches, so searching never redraws the map either.
     """
 
     #: The folder being shown changed (a Dir).
@@ -75,6 +80,9 @@ class MapView(QWidget):
         self.ignore: Ignore = NOTHING
         self._groups: dict[Dir, int] = {}
         self._pixmap: QPixmap | None = None
+        #: The current search's results, and its cached highlighting.
+        self.matches: Matches | None = None
+        self._overlay: QPixmap | None = None
         self._message = ""
         self._hover: tm.Box | None = None
         self._selected: tm.Box | None = None
@@ -128,10 +136,43 @@ class MapView(QWidget):
     def _invalidate(self) -> None:
         self.hide_card()
         self._pixmap = None
+        self._overlay = None
         self.root_box = None
         self._hover = None
         self._selected = None
         self.update()
+
+    def set_matches(self, matches: Matches | None) -> None:
+        """Highlight a search's matches, dimming the rest of the map (None: no search)."""
+        self.matches = matches
+        self._overlay = None
+        self.update()
+
+    def find_box(self, hit: Hit) -> tm.Box | None:
+        """Return the block that shows ``hit`` in the current layout.
+
+        If the match has no block of its own, this is the block it's merged into: its folder's
+        small items, or a folder too small to show what's in it.
+        """
+        root = self.ensure_layout()
+        if root is None:
+            return None
+        found: tm.Box | None = None
+        for b in root.walk():
+            if hit.is_folder and b.kind == tm.FOLDER and b.dir is hit.dir:
+                return b
+            if (
+                not hit.is_folder
+                and b.kind == tm.FILE
+                and b.dir is hit.dir
+                and b.index == hit.index
+            ):
+                return b
+            if b.kind == tm.SMALL and b.dir is hit.folder:
+                found = b
+            elif b.kind == tm.FOLDER and not b.children and _holds(b.dir, hit.dir):
+                found = found or b
+        return found
 
     def set_view(self, ignore: Ignore, extras: list[tm.Extra]) -> None:
         """Set what to leave out and what to show beside the root, then draw again."""
@@ -317,6 +358,10 @@ class MapView(QWidget):
             # Mid-resize: show the old drawing until the size settles and it's redone.
             p.fillRect(self.rect(), colours.FREE)
         p.drawPixmap(0, 0, self._pixmap)
+        if self.matches is not None:
+            if self._overlay is None:
+                self._overlay = self.render_overlay()
+            p.drawPixmap(0, 0, self._overlay)
         if self._hover is not None and self._hover is not self._selected:
             self._outline(p, self._hover, _HOVER, 2)
         if self._selected is not None:
@@ -330,11 +375,52 @@ class MapView(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRect(r)
 
-    def render_pixmap(self) -> QPixmap:
-        """Draw the map into a pixmap the size of the widget."""
+    def render_overlay(self) -> QPixmap:
+        """Draw the search highlighting: the map dimmed, except matches, which are outlined."""
+        pm = self._blank()
+        root = self.ensure_layout()
+        matches = self.matches
+        if root is None or matches is None:
+            return pm
+        p = QPainter(pm)
+        p.fillRect(QRectF(0, 0, self.width(), self.height()), _DIM)
+        lit: list[tm.Box] = []
+
+        def visit(box: tm.Box, siblings: list[tm.Box]) -> None:
+            if matches.lit(box, siblings):
+                lit.append(box)
+            elif box.kind == tm.FOLDER and box.dir in matches.holding:
+                # Holds matches: its title stays readable, and its contents are looked at in turn.
+                clear(QRectF(box.x, box.y, box.w, STYLE.header if box.titled else box.h))
+                for c in box.children:
+                    visit(c, box.children)
+
+        def clear(r: QRectF) -> None:
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+            p.fillRect(r, Qt.GlobalColor.transparent)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+
+        visit(root, [root])
+        for b in lit:
+            clear(QRectF(b.x, b.y, b.w, b.h))
+        p.setPen(QPen(_MATCH, 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for b in lit:
+            p.drawRect(QRectF(b.x, b.y, b.w, b.h).adjusted(1, 1, -1, -1))
+        p.end()
+        return pm
+
+    def _blank(self) -> QPixmap:
+        """Return a transparent pixmap the size of the widget, at the screen's resolution."""
         dpr = self.devicePixelRatioF()
         pm = QPixmap(QSize(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr))))
         pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        return pm
+
+    def render_pixmap(self) -> QPixmap:
+        """Draw the map into a pixmap the size of the widget."""
+        pm = self._blank()
         pm.fill(colours.FREE)
         box = self.ensure_layout()
         if box is not None:
@@ -343,6 +429,16 @@ class MapView(QWidget):
             _Painter(p, self._font, self._small_font).paint(box)
             p.end()
         return pm
+
+
+def _holds(outer: Dir, d: Dir) -> bool:
+    """Return True if folder ``d`` is ``outer`` or inside it."""
+    node: Dir | None = d
+    while node is not None:
+        if node is outer:
+            return True
+        node = node.parent
+    return False
 
 
 class _Painter:

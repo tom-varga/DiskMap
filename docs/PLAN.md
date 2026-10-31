@@ -441,7 +441,7 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
      off, deleting the ones kept.
    - `diskmap history PATH` lists them, with how the total changed.
    - The home page's saved scans list stays as it is: one per root, the newest.
-10. **Search** (feature 7):
+10. **Search** (feature 7). **Built 2026-10-31.**
     - A search field at the right of the bar above the map (⌘F). Case-insensitive; matches part of
       a name, or a wildcard pattern (`*.dmg`, `IMG_*`).
     - **Highlighting:** blocks that match are outlined, and the rest are dimmed. A folder whose

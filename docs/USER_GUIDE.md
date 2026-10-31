@@ -14,6 +14,7 @@ Time Machine's local snapshots to free space, again only when you ask (see
 - [The home page](#the-home-page)
 - [Reading the map](#reading-the-map)
 - [Moving around](#moving-around)
+- [Searching](#searching)
 - [Doing something with an item](#doing-something-with-an-item)
 - [What the sizes mean](#what-the-sizes-mean)
 - [Seeing everything](#seeing-everything)
@@ -82,6 +83,25 @@ wasn't seen, and how many folders couldn't be read.
 - **‹ ›** (⌘[ and ⌘]) go back and forward, like a web browser.
 - **⌘↑** goes to the enclosing folder, **⌘↓** zooms into the selected folder, and **⇧⌘↑** shows
   the whole scan again.
+
+## Searching
+
+Type in the **search field** at the top right of the map, or press **⌘F** to go there. Matches
+are outlined in yellow, and the rest of the map is dimmed. The folders leading to them keep their
+names readable. The status bar says how many there are, in how many folders, and how much space
+they take.
+
+- **What matches:** part of a name, ignoring capitals, so `invoice` finds `Invoice 2024.pdf`. With
+  `*` (anything) or `?` (any one character) the whole name has to match, so `*.dmg` finds disk
+  images and `IMG_????.HEIC` finds iPhone photos.
+- **A folder whose name matches** counts as one match, and everything in it lights up.
+- **Return** (or **⌘G**) shows the matches one at a time, largest first. If a match is too small
+  to see, the map zooms into the folder holding it, and **‹** goes back as usual. **⇧⌘G** goes
+  back a match.
+- **Matches too small for a block of their own** light up the block of small items they're in,
+  or the folder that's too small to show its contents.
+- **Escape** in the search field clears it. The search runs again by itself after Move to Trash
+  or a rescan.
 
 ## Doing something with an item
 
@@ -215,6 +235,8 @@ The ignore list only changes the map. Scans still read everything.
 | ⌘↑ | Enclosing Folder |
 | ⌘↓ | Zoom In |
 | ⇧⌘↑ | Show Whole Scan |
+| ⌘F | Find (the search field) |
+| ⌘G / ⇧⌘G | Find Next / Find Previous |
 | Space | Quick Look |
 | ⌘O | Open |
 | ⇧⌘R | Show in Finder |

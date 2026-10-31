@@ -29,10 +29,12 @@ from .. import __version__ as APP_VERSION
 from .. import finder
 from ..layout import ignore
 from ..layout import treemap as tm
+from ..layout.search import Hit, Matches
 from ..scan import access, store, unseen, volumes, walker
-from ..scan.tree import Dir, Tree
+from ..scan.tree import Dir, Tree, join
 from ..settings import Settings
 from ..units import fmt_count, fmt_size
+from .find import Finder, SearchField
 from .home import HomePage
 from .items import Card, Item, describe, describe_unseen, status_text, title
 from .jobs import STATUS_ERROR, JobContext, JobRunner
@@ -86,6 +88,12 @@ def _folder_job(ctx: JobContext, real: str, display: str) -> Tree:
 
 def _save_job(ctx: JobContext, tree: Tree) -> None:
     store.save(tree)
+
+
+def _shows(box: tm.Box, hit: Hit) -> bool:
+    """Return True if ``box`` is the match's own block, big enough to see and read."""
+    own = (box.kind == tm.FOLDER) if hit.is_folder else (box.kind == tm.FILE)
+    return own and box.w >= 40 and box.h >= 24
 
 
 def ancestors(d: Dir) -> list[Dir]:
@@ -159,6 +167,18 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.rescan_button)
         bar.addWidget(self.locked_button)
         bar.addWidget(self.admin_button)
+        bar.addSpacing(10)
+        self.search = SearchField()
+        bar.addWidget(self.search)
+        self.finder = Finder(self.search, self)
+        self.finder.started.connect(self._search_started)
+        self.finder.finished.connect(self._search_finished)
+        self.search.returnPressed.connect(self.find_next)
+        self.search.escapePressed.connect(self.map.setFocus)
+        #: Status bar text while a search is on, in place of the scan's summary.
+        self._search_status = ""
+        #: Which of the search's hits Find Next showed last.
+        self._hit_pos = -1
         self.map_page = QWidget()
         layout = QVBoxLayout(self.map_page)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -232,7 +252,10 @@ class MainWindow(QMainWindow):
         self.act_up = a("Enclosing Folder", "Ctrl+Up", self.go_up)
         self.act_into = a("Zoom In", "Ctrl+Down", self.zoom_into_selection)
         self.act_top = a("Show Whole Scan", "Ctrl+Shift+Up", self.go_top)
-        self._menu("&Go", [self.act_home, None, self.act_back, self.act_forward, None, self.act_up, self.act_into, self.act_top])  # fmt: skip
+        self.act_find = a("Find…", QKeySequence.StandardKey.Find, self.focus_search)
+        self.act_find_next = a("Find Next", QKeySequence.StandardKey.FindNext, lambda: self.find_next(1))  # fmt: skip
+        self.act_find_previous = a("Find Previous", QKeySequence.StandardKey.FindPrevious, lambda: self.find_next(-1))  # fmt: skip
+        self._menu("&Go", [self.act_home, None, self.act_back, self.act_forward, None, self.act_up, self.act_into, self.act_top, None, self.act_find, self.act_find_next, self.act_find_previous])  # fmt: skip
 
         self.act_quick_look = a("Quick Look", "Space", self.quick_look)
         self.act_open_item = a("Open", "Ctrl+O", lambda: self._with_item(lambda i: finder.open_item(i.real_path)))  # fmt: skip
@@ -308,6 +331,9 @@ class MainWindow(QMainWindow):
             (self.act_logical, on_map),
             (self.act_hide_ignored, on_map),
             (self.act_unseen, on_map and self._space is not None),
+            (self.act_find, on_map),
+            (self.act_find_next, on_map and bool(self.finder.query)),
+            (self.act_find_previous, on_map and bool(self.finder.query)),
         ):
             act.setEnabled(on)
         self.locked_button.setVisible(have and bool(self._locked))
@@ -510,6 +536,7 @@ class MainWindow(QMainWindow):
         self.map.root_label = self.root_name
         self.map.set_tree(tree)
         self._apply_view()
+        self._search_again()
         self._show_page(self.map_page)
         self.show_summary()
 
@@ -718,6 +745,7 @@ class MainWindow(QMainWindow):
         self.map.top = tree.find(top_path) or fallback or tree.root
         self.map.refresh()
         self._apply_view()
+        self._search_again()
         self._unsaved = True
 
     def move_to_trash(self) -> None:
@@ -756,6 +784,7 @@ class MainWindow(QMainWindow):
         self.map.select(None)
         self.map.refresh()
         self._apply_view()
+        self._search_again()
         freed = before - tree.root.size
         if freed:
             self.info.setText(
@@ -875,6 +904,61 @@ class MainWindow(QMainWindow):
         self.info.setText(message)
         QMessageBox.information(self, "Free Snapshot Space", message)
 
+    # Search
+
+    def focus_search(self) -> None:
+        """Go ▸ Find: put the cursor in the search field."""
+        if self.on_map:
+            self.search.setFocus()
+            self.search.selectAll()
+
+    def _search_again(self) -> None:
+        """Search the tree as it is now: it was replaced, changed, or is counted differently."""
+        self.finder.set_tree(self.tree, self.map.logical)
+
+    def _search_started(self, query: str) -> None:
+        self._hit_pos = -1
+        self._set_search_status(f"Searching for “{query}”…")
+        self._update_actions()
+
+    def _search_finished(self, matches: Matches | None) -> None:
+        self._hit_pos = -1
+        self.map.set_matches(matches)
+        if matches is None:
+            self._set_search_status("")
+        elif not matches.count:
+            self._set_search_status(f"Nothing is named like “{matches.query}”.")
+        else:
+            self._set_search_status(
+                f"{fmt_count(matches.count, 'match', 'matches')} for “{matches.query}” in "
+                f"{fmt_count(matches.folders, 'folder')}, {fmt_size(matches.size)}  ·  "
+                "Return or ⌘G shows each, largest first"
+            )
+        self._update_actions()
+
+    def _set_search_status(self, text: str) -> None:
+        self._search_status = text
+        self._show_item(None)
+
+    def find_next(self, step: int = 1) -> None:
+        """Show the next match (or the previous one, for ``step`` -1), largest first."""
+        matches = self.finder.finish_now()
+        if matches is None or not matches.hits or self.tree is None:
+            return
+        self._hit_pos = (self._hit_pos + step) % len(matches.hits)
+        hit = matches.hits[self._hit_pos]
+        box = self.map.find_box(hit)
+        if box is None or not _shows(box, hit):
+            self.zoom_to(hit.folder)
+            box = self.map.find_box(hit)
+        self.map.select(box)
+        which = f"{self._hit_pos + 1:,} of {matches.count:,}"
+        if matches.count > len(matches.hits):
+            which += f" (the {len(matches.hits):,} largest can be shown)"
+        path = hit.dir.path() if hit.is_folder else join(hit.dir.path(), [hit.name()])
+        # After selecting, which shows the selected item: this line says which match it is.
+        self.info.setText(f"Match {which}: {path}  ·  {fmt_size(hit.size)}")
+
     def show_unseen(self) -> None:
         """Explain the space this scan of a whole volume couldn't see."""
         if self.tree is None:
@@ -930,7 +1014,9 @@ class MainWindow(QMainWindow):
             item = self.map.selected
         if self.runner.is_running() and self._scanner is not None:
             return  # the scan's progress owns the status bar
-        self.info.setText(status_text(item) if item is not None else self._summary)
+        self.info.setText(
+            status_text(item) if item is not None else self._search_status or self._summary
+        )
 
     def _on_selection(self, item: Item | None) -> None:
         self._update_actions()
@@ -986,3 +1072,4 @@ class MainWindow(QMainWindow):
         self.map.logical = checked
         if self.tree is not None:
             self.map.set_tree(self.tree, self.map.top)
+            self._search_again()
