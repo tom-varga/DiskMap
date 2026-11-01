@@ -5,9 +5,11 @@ from __future__ import annotations
 import dataclasses
 import html
 import logging
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import (
@@ -36,13 +38,14 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__ as APP_VERSION
-from .. import finder
+from .. import clonify, finder
 from ..layout import changes, ignore, kinds
 from ..layout import treemap as tm
 from ..layout.changes import Comparison
-from ..layout.kinds import KindHighlight, KindIndex
+from ..layout.kinds import KindHighlight, KindIndex, package_of
 from ..layout.search import Matches
 from ..scan import access, store, unseen, volumes, walker
+from ..scan.duplicates import Copy, DuplicateFinder, Duplicates
 from ..scan.tree import Dir, Tree, join
 from ..settings import Settings
 from ..units import fmt_count, fmt_size
@@ -105,6 +108,19 @@ def _earlier_job(ctx: JobContext, path: Path) -> Tree:
     return store.load(path)
 
 
+def _duplicates_job(ctx: JobContext, finder: DuplicateFinder) -> Duplicates:
+    return finder.run()
+
+
+def _clones_job(
+    ctx: JobContext, keep: str, copies: list[str], folders: list[tuple[str, str]]
+) -> tuple[list[clonify.Outcome], list[tuple[str, Tree]]]:
+    outcomes = clonify.replace_copies(keep, copies, lambda: ctx.cancelled)
+    # Scan the folders again, so the map knows the copies now share their space.
+    fresh = [(shown, walker.Scanner(real, display_root=shown).run()) for shown, real in folders]
+    return outcomes, fresh
+
+
 def _load_job(ctx: JobContext, path: Path) -> Tree | None:
     try:
         return store.load(path)
@@ -121,6 +137,17 @@ def _folder_job(ctx: JobContext, real: str, display: str) -> Tree:
 
 def _save_job(ctx: JobContext, tree: Tree) -> None:
     store.save(tree)
+
+
+def _package_holding(item: Item | None) -> Dir | None:
+    """Return the app or library ``item`` is inside, if any: nothing in one may be trashed.
+
+    Removing one file from inside could break the app or damage the library. The package itself
+    (the whole app or library) can still be trashed.
+    """
+    if item is None or not item.is_single or (item.is_folder and item.dir.parent is None):
+        return None
+    return package_of(item.dir.parent if item.is_folder and item.dir.parent else item.dir)
 
 
 def _when(t: float) -> str:
@@ -160,7 +187,9 @@ class MainWindow(QMainWindow):
         self.root_name = ""
         self._target: tuple[str, str] | None = None
         #: The scan in progress, for its progress and Stop.
-        self._scanner: walker.Scanner | access.AdminScan | access.AdminFolderScan | None = None
+        self._scanner: (
+            walker.Scanner | access.AdminScan | access.AdminFolderScan | DuplicateFinder | None
+        ) = None
         self._summary = ""
         self._history: list[Dir] = []
         self._history_pos = -1
@@ -252,6 +281,8 @@ class MainWindow(QMainWindow):
         self.panel.kindChosen.connect(self._kind_chosen)
         self.panel.kindsWanted.connect(self._update_kinds)
         self.panel.compareRequested.connect(self.compare_with)
+        self.panel.trashRequested.connect(self.move_to_trash)
+        self.panel.clonesRequested.connect(self.replace_with_clones)
         #: Comparing with an earlier scan: the comparison, that scan (kept while comparing, to
         #: compare again after a change), its path and date, and the work in slices.
         self.comparison: Comparison | None = None
@@ -370,7 +401,8 @@ class MainWindow(QMainWindow):
         self.act_ignore_folder = a("Ignore This Folder", None, self.ignore_folder)
         self.act_ignore_name = a("Ignore Everything With This Name", None, self.ignore_name)
         self.act_trash = a("Move to Trash…", "Ctrl+Backspace", self.move_to_trash)
-        self.item_actions = [self.act_quick_look, self.act_open_item, self.act_reveal, self.act_copy_path, None, self.act_rescan_folder, self.act_ignore_folder, self.act_ignore_name, None, self.act_trash]  # fmt: skip
+        self.act_find_duplicates = a("Find Duplicates…", None, self.find_duplicates)
+        self.item_actions = [self.act_quick_look, self.act_open_item, self.act_reveal, self.act_copy_path, None, self.act_rescan_folder, self.act_find_duplicates, self.act_ignore_folder, self.act_ignore_name, None, self.act_trash]  # fmt: skip
         self._menu("&Item", self.item_actions)
 
         self.act_logical = a("Show File Lengths Instead of Space Used", None, self._toggle_logical)
@@ -482,11 +514,13 @@ class MainWindow(QMainWindow):
         item = self.map.selected if self.tree is not None and on_map else None
         single = item is not None and item.is_single
         # The scan's own top folder can't be trashed from inside its map.
+        package = _package_holding(item)
         trashable = (
             item is not None
             and item.is_single
             and not busy
             and not (item.is_folder and item.dir.parent is None)
+            and package is None
         )
         for act, on in (
             (self.act_into, item is not None and self._zoom_target(item) is not None),
@@ -501,8 +535,17 @@ class MainWindow(QMainWindow):
             ),  # fmt: skip
             (self.act_ignore_name, single),
             (self.act_trash, trashable),  # fmt: skip
+            (self.act_find_duplicates, on_map and not busy and self.tree is not None),
         ):
             act.setEnabled(on)
+        scope = self._duplicates_scope()
+        name = (self.root_name if scope.parent is None else scope.name) if scope else ""
+        self.act_find_duplicates.setText(
+            f"Find Duplicates in “{name}”…" if scope is not None else "Find Duplicates…"
+        )
+        self.act_trash.setText(
+            f"Can't Move to Trash: Inside {package.name}" if package else "Move to Trash…"
+        )
         if item is not None and item.is_single:
             self.act_ignore_name.setText(f"Ignore Everything Named “{item.name}”")
         else:
@@ -610,6 +653,10 @@ class MainWindow(QMainWindow):
     def _show_progress(self) -> None:
         if self._scanner is None:
             return
+        if isinstance(self._scanner, DuplicateFinder):
+            f = self._scanner.progress()
+            self.progress.show_stage(f.stage, f.done, f.total, f.current, f.by_bytes)
+            return
         p = self._scanner.progress()
         if p is None:
             return  # an admin scan still waiting for the password
@@ -627,6 +674,14 @@ class MainWindow(QMainWindow):
             self._replace_folder(payload)
             return
         if job_id == "save":
+            return
+        if job_id == "clones":
+            outcomes, fresh = cast(tuple[list[clonify.Outcome], list[tuple[str, Tree]]], payload)
+            self._clones_done(outcomes, fresh)
+            return
+        if job_id == "duplicates":
+            assert isinstance(payload, Duplicates)
+            self._duplicates_found(payload)
             return
         if job_id == "compare-load":
             assert isinstance(payload, Tree)
@@ -667,9 +722,9 @@ class MainWindow(QMainWindow):
         self._update_actions()
         if self._unsaved and job_id != "save":
             self._save()
-        # After a save, or freeing snapshot space, the status bar still says what happened; just
-        # keep the summary up to date.
-        self.show_summary(show=job_id not in ("save", "thin"))
+        # After a save, freeing snapshot space or finding duplicates, the status bar still says
+        # what happened; just keep the summary up to date.
+        self.show_summary(show=job_id not in ("save", "thin", "duplicates", "clones"))
 
     def show_tree(self, tree: Tree) -> None:
         """Show a scan's result."""
@@ -849,7 +904,16 @@ class MainWindow(QMainWindow):
             fn(item)
 
     def _on_context(self, item: Item, pos: QPoint) -> None:
-        self.item_menu(item).exec(pos)
+        menu = self.item_menu(item)
+        chosen = self.panel.chosen_copy()
+        if chosen is not None and (item.dir, item.index) == self._list_choice:
+            # A copy chosen in the Duplicates list: it can be the one kept.
+            copies, keep = chosen
+            menu.addSeparator()
+            act = menu.addAction("Keep This Copy, Replace the Others with Clones…")
+            act.setEnabled(not self.runner.is_running())
+            act.triggered.connect(lambda: self.replace_with_clones(copies, keep))
+        menu.exec(pos)
 
     def item_menu(self, item: Item) -> QMenu:
         """Return the right-click menu for ``item`` (already selected)."""
@@ -942,6 +1006,8 @@ class MainWindow(QMainWindow):
             return
         if item.is_folder and item.dir.parent is None:
             return
+        if _package_holding(item) is not None:
+            return  # the menu says why; the delete key in the list mustn't get round it
         what = "folder" if item.is_folder else "file"
         answer = QMessageBox.question(
             self,
@@ -1065,6 +1131,139 @@ class MainWindow(QMainWindow):
             self._unseen = (time.monotonic(), unseen.explain(self.tree, self._denied))
         report = self._unseen[1]
         return describe(item) if report is None else describe_unseen(item, report, self.root_name)
+
+    # Duplicates
+
+    def _duplicates_scope(self) -> Dir | None:
+        """Return the folder to look in: the selected one, or the one the map shows."""
+        if self.tree is None or not self.on_map:
+            return None
+        item = self.map.selected
+        if item is not None and item.is_folder:
+            return item.dir
+        return self.map.top
+
+    def find_duplicates(self) -> None:
+        """Look for files with the same contents in the selected folder, or the one shown."""
+        scope = self._duplicates_scope()
+        if scope is None or self.tree is None or self.runner.is_running():
+            return
+        finder = DuplicateFinder(self.tree, scope)
+        self._scanner = finder
+        self._return_to = self.pages.currentWidget()
+        name = self.root_name if scope.parent is None else scope.name
+        self.progress.start(f"Finding duplicates in {name}…", None, True)
+        self._show_page(self.progress)
+        self.runner.start("duplicates", f"duplicates in {scope.path()}", _duplicates_job, finder)
+        self._progress.start()
+        self._update_actions()
+
+    def _duplicates_found(self, found: Duplicates) -> None:
+        self.panel.set_duplicates(found)
+        if not self.act_show_list.isChecked():
+            self.act_show_list.trigger()
+        self.panel.tabs.setCurrentWidget(self.panel.duplicates)
+        self._show_page(self.map_page)
+        groups = fmt_count(len(found.groups), "group")
+        self.info.setText(
+            f"Found {groups} of duplicates: {fmt_size(found.extra)} in extra copies"
+            if found.groups
+            else "No duplicates found"
+        )
+
+    def _why_not_clone(self, keep: Copy, c: Copy) -> str | None:
+        """Return why copy ``c`` can't be replaced with a clone of ``keep``, or None if it can."""
+        if self.tree is not None:
+            d = self.tree.find(c.folder)
+            package = package_of(d) if d is not None else None
+            if package is not None:
+                return f"it's inside {package.name}"
+        return clonify.why_not(keep.real_path, c.real_path)
+
+    def replace_with_clones(self, copies: list[Copy], keep: Copy | None) -> None:
+        """Replace all but one of ``copies`` with clones of it, after asking.
+
+        Without ``keep``, a copy that couldn't be replaced itself is kept if there is one (one
+        inside an app, say), so that all the others can be; otherwise the first.
+        """
+        if self.tree is None or self.runner.is_running() or len(copies) < 2:
+            return
+        if keep is None:
+
+            def stuck(c: Copy) -> bool:
+                """Return True if ``c`` couldn't be replaced, whichever other copy were kept."""
+                other = copies[1] if c is copies[0] else copies[0]
+                return self._why_not_clone(other, c) is not None
+
+            keep = next((c for c in copies if stuck(c)), copies[0])
+        others = [c for c in copies if c is not keep]
+        reasons = {c.path: self._why_not_clone(keep, c) for c in others}
+        replace = [c for c in others if reasons[c.path] is None]
+        left = [f"• {c.name} in {c.folder}: {reasons[c.path]}" for c in others if reasons[c.path]]
+        if not replace:
+            QMessageBox.information(
+                self,
+                "Replace Copies with Clones",
+                "None of the other copies can be replaced:\n\n" + "\n".join(left),
+            )
+            return
+        freed = sum(c.alloc for c in replace)
+        text = (
+            f"Replace {fmt_count(len(replace), 'copy', 'copies')} of “{keep.name}” with clones of "
+            f"the one in {keep.folder}?\n\nThis frees about {fmt_size(freed)}. Every copy stays "
+            "where it is, with the same name, contents and details; they just share their space "
+            "on disk. Each is checked byte for byte first."
+        )
+        if left:
+            text += "\n\nLeft as they are:\n" + "\n".join(left)
+        answer = QMessageBox.question(
+            self,
+            "Replace Copies with Clones",
+            text,
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        folders = {keep.folder: os.path.dirname(keep.real_path)}
+        folders |= {c.folder: os.path.dirname(c.real_path) for c in replace}
+        self.info.setText(f"Replacing copies of “{keep.name}” with clones…")
+        self.runner.start(
+            "clones",
+            f"clones of {keep.real_path}",
+            _clones_job,
+            keep.real_path,
+            [c.real_path for c in replace],
+            sorted(folders.items()),
+        )
+        self._update_actions()
+
+    def _clones_done(self, outcomes: list[clonify.Outcome], fresh: list[tuple[str, Tree]]) -> None:
+        tree = self.tree
+        if tree is not None:
+
+            def change() -> None:
+                for shown, scan in fresh:
+                    old = tree.find(shown)
+                    if old is not None:
+                        tree.replace(old, scan.root, scan.clones)
+                        tree.mounts = sorted({*tree.mounts, *scan.mounts})
+
+            self._change_keeping_place(tree, change)
+        done = [o for o in outcomes if o.replaced]
+        failed = [o for o in outcomes if not o.replaced]
+        freed = sum(o.freed for o in done)
+        self.info.setText(
+            f"Replaced {fmt_count(len(done), 'copy', 'copies')} with clones, freeing "
+            f"{fmt_size(freed)}"
+        )
+        if failed:
+            QMessageBox.warning(
+                self,
+                "Replace Copies with Clones",
+                f"{fmt_count(len(failed), 'copy', 'copies')} couldn't be replaced, and were left "
+                "as they were:\n\n" + "\n".join(f"• {o.path}: {o.reason}" for o in failed),
+            )
 
     # Comparing with an earlier scan
 

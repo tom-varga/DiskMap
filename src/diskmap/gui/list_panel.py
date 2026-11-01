@@ -3,8 +3,7 @@
 - **Largest:** the largest files in a folder, with size and age filters.
 - **Kinds:** how much of each kind of file a folder holds; choosing one lights it up on the map.
 - **Changes:** what changed since an earlier scan of the same disk or folder.
-
-A later milestone adds a tab for duplicates.
+- **Duplicates:** groups of identical files found by Item ▸ Find Duplicates.
 
 The panel lists one folder (its scope): always the one the map shows. Pointing at a row points the
 file out on the map; double-clicking a row zooms the map into the file's folder.
@@ -17,12 +16,13 @@ import time
 from functools import cache
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QPainter, QPixmap, QShowEvent
+from PySide6.QtGui import QColor, QIcon, QKeyEvent, QPainter, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMenu,
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -32,8 +32,9 @@ from PySide6.QtWidgets import (
 
 from ..layout import changes, kinds
 from ..layout.ignore import NOTHING, Ignore
-from ..layout.kinds import KindIndex, Totals
+from ..layout.kinds import KindIndex, Totals, package_of
 from ..layout.largest import FileRef, largest_files
+from ..scan import duplicates
 from ..scan.tree import Dir, Tree
 from ..units import fmt_count, fmt_size
 from . import colours
@@ -327,6 +328,120 @@ class ChangesTab(QWidget):
         return row.entry if isinstance(row, _ChangeRow) and row.isSelected() else None
 
 
+class _CopyRow(QTreeWidgetItem):
+    """One copy in a group of duplicates, found in the tree as it is now."""
+
+    def __init__(self, copy: duplicates.Copy, d: Dir, index: int, package: Dir | None) -> None:
+        when = time.strftime("%-d %b %Y", time.localtime(copy.mtime)) if copy.mtime > 0 else "—"
+        super().__init__([copy.name, fmt_size(copy.alloc), when, copy.folder])
+        self.copy, self.dir, self.index = copy, d, index
+        self.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.setToolTip(0, copy.path)
+        self.setToolTip(3, copy.folder)
+        if package is not None:
+            # Removing a file from inside an app or a library could damage it.
+            for column in range(4):
+                self.setForeground(column, QColor("gray"))
+            self.setToolTip(
+                0, f"{copy.path}\nInside {package.name}: remove it from there, not here."
+            )
+
+
+class DuplicatesTab(QWidget):
+    """Groups of identical files found in a folder, largest extra space first."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.summary = QLabel(
+            "Choose Item ▸ Find Duplicates to look for files with the same contents."
+        )
+        self.summary.setWordWrap(True)
+        self.groups = QTreeWidget()
+        self.groups.setHeaderLabels(["Name", "Size", "Modified", "Folder"])
+        self.groups.setUniformRowHeights(True)
+        self.groups.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.groups.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        #: Each group's rows, by its heading row's id().
+        self._heads: dict[int, list[_CopyRow]] = {}
+        header = self.groups.header()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in ((0, 230), (1, 70), (2, 95)):
+            header.resizeSection(column, width)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 6, 6, 6)
+        box.addWidget(self.summary)
+        box.addWidget(self.groups, 1)
+
+    def fill(self, found: duplicates.Duplicates | None, tree: Tree) -> None:
+        """Show ``found``, leaving out copies no longer in ``tree`` (moved to the Trash)."""
+        self.groups.clear()
+        if found is None:
+            return
+        self._heads = {}
+        groups = []
+        for group in found.groups:
+            rows = [r for c in group.copies if (r := _copy_row(c, tree)) is not None]
+            # The space the copies take now: a copy moved to the Trash is gone, and one replaced
+            # with a clone takes none of its own, so a group with nothing left to gain goes.
+            taken = [r.dir.sizes[r.index] for r in rows]
+            spare = sum(taken) - max(taken, default=0)
+            if len(rows) > 1 and spare > 0:
+                groups.append((group, rows, spare))
+        extra = 0
+        for group, rows, spare in groups:
+            extra += spare
+            head = QTreeWidgetItem(
+                [f"{len(rows)} copies of {rows[0].text(0)}", fmt_size(spare), "", ""]
+            )
+            head.setToolTip(0, f"{len(rows)} identical files of {fmt_size(group.size)}")
+            head.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            font = head.font(0)
+            font.setBold(True)
+            head.setFont(0, font)
+            head.addChildren(rows)
+            self.groups.addTopLevelItem(head)
+            self._heads[id(head)] = rows
+        self.groups.expandAll()
+        where = found.scope
+        if found.cancelled:
+            self.summary.setText(
+                f"Stopped before finishing; these are the duplicates found in {where} so far."
+            )
+        elif not groups:
+            self.summary.setText(
+                f"No duplicates of {fmt_size(duplicates.MIN_SIZE)} or more in {where}."
+            )
+        else:
+            unread = f" {found.unreadable:,} files couldn't be read." if found.unreadable else ""
+            self.summary.setText(
+                f"<b>{fmt_count(len(groups), 'group')}</b> of identical files in "
+                f"{html.escape(where)}. The extra copies take <b>{fmt_size(extra)}</b>; Size is "
+                f"what removing all but one would free.{unread}"
+            )
+
+    def chosen(self) -> _CopyRow | None:
+        """Return the copy in the selected row, if any."""
+        row = self.groups.currentItem()
+        return row if isinstance(row, _CopyRow) and row.isSelected() else None
+
+    def copies_of(self, row: QTreeWidgetItem) -> list[duplicates.Copy]:
+        """Return the copies in the group ``row`` heads or belongs to."""
+        head = row.parent() or row
+        return [r.copy for r in self._heads.get(id(head), [])]
+
+
+def _copy_row(c: duplicates.Copy, tree: Tree) -> _CopyRow | None:
+    """Find copy ``c`` in the tree as it is now; None if it's gone (moved to the Trash)."""
+    d = tree.find(c.folder)
+    if d is None:
+        return None
+    names = d.file_names()
+    if c.name not in names:
+        return None
+    return _CopyRow(c, d, names.index(c.name), package_of(d))
+
+
 def _within(d: Dir, scope: Dir) -> bool:
     node: Dir | None = d
     while node is not None:
@@ -371,6 +486,10 @@ class ListPanel(QWidget):
     kindsWanted = Signal()
     #: An earlier scan was chosen to compare with (its path), or none was (None).
     compareRequested = Signal(object)
+    #: The delete key was pressed on a chosen file in the Largest or Duplicates list.
+    trashRequested = Signal()
+    #: Replace copies with clones: the group's copies, and the one to keep (None: DiskMap picks).
+    clonesRequested = Signal(object, object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -387,6 +506,9 @@ class ListPanel(QWidget):
         self.largest = LargestTab()
         self.kinds = KindsTab()
         self.changes = ChangesTab()
+        self.duplicates = DuplicatesTab()
+        #: What the last search for duplicates found.
+        self.found: duplicates.Duplicates | None = None
         #: The comparison with an earlier scan, and that scan's date, while comparing.
         self.comparison: changes.Comparison | None = None
         self.since = ""
@@ -395,6 +517,23 @@ class ListPanel(QWidget):
         self.tabs.addTab(self.largest, "Largest")
         self.tabs.addTab(self.kinds, "Kinds")
         self.tabs.addTab(self.changes, "Changes")
+        self.tabs.addTab(self.duplicates, "Duplicates")
+        copies = self.duplicates.groups
+        copies.itemSelectionChanged.connect(self._copy_chosen)
+        copies.setMouseTracking(True)
+        copies.itemEntered.connect(
+            lambda row, _c: (
+                self.fileHovered.emit(row.dir, row.index) if isinstance(row, _CopyRow) else None
+            )
+        )
+        copies.itemDoubleClicked.connect(
+            lambda row, _c: (
+                self.fileOpened.emit(row.dir, row.index) if isinstance(row, _CopyRow) else None
+            )
+        )
+        copies.customContextMenuRequested.connect(self._copy_context)
+        copies.viewport().installEventFilter(self)
+        copies.installEventFilter(self)  # the delete key
         self.changes.earlier.activated.connect(
             lambda i: self.compareRequested.emit(self.changes.earlier.itemData(i))
         )
@@ -430,6 +569,7 @@ class ListPanel(QWidget):
         files.itemEntered.connect(self._entered)
         files.itemDoubleClicked.connect(self._opened)
         files.viewport().installEventFilter(self)
+        files.installEventFilter(self)  # the delete key
 
     @property
     def scope(self) -> Dir | None:
@@ -504,6 +644,8 @@ class ListPanel(QWidget):
             self.largest.fill(self.tree, scope, self.logical, self.ignore, self.root_label)
         elif self.tabs.currentWidget() is self.changes:
             self.changes.fill(self.comparison, scope, where, self.since)
+        elif self.tabs.currentWidget() is self.duplicates:
+            self.duplicates.fill(self.found, self.tree)
         else:
             index = self.kind_index
             usable = index is not None and index.done and index.has(scope)
@@ -512,7 +654,7 @@ class ListPanel(QWidget):
 
     def clear_choice(self) -> None:
         """Deselect the rows, after something else was selected on the map."""
-        for rows in (self.largest.files, self.changes.changes):
+        for rows in (self.largest.files, self.changes.changes, self.duplicates.groups):
             rows.blockSignals(True)
             rows.clearSelection()
             rows.blockSignals(False)
@@ -533,6 +675,36 @@ class ListPanel(QWidget):
         self.comparison, self.since = comparison, since
         self.refresh()
 
+    def set_duplicates(self, found: duplicates.Duplicates | None) -> None:
+        """Show what a search for duplicates found, in the Duplicates tab."""
+        self.found = found
+        self.refresh()
+
+    def _copy_chosen(self) -> None:
+        row = self.duplicates.chosen()
+        if row is not None:
+            self.fileChosen.emit(row.dir, row.index)
+
+    def _copy_context(self, pos: QPoint) -> None:
+        rows = self.duplicates.groups
+        row = rows.itemAt(pos)
+        if isinstance(row, _CopyRow):
+            rows.setCurrentItem(row)
+            self.contextRequested.emit(row.dir, row.index, rows.viewport().mapToGlobal(pos))
+        elif row is not None:  # a group's heading
+            menu = QMenu(self)
+            copies = self.duplicates.copies_of(row)
+            act = menu.addAction("Replace Copies with Clones…")
+            act.triggered.connect(lambda: self.clonesRequested.emit(copies, None))
+            menu.exec(rows.viewport().mapToGlobal(pos))
+
+    def chosen_copy(self) -> tuple[list[duplicates.Copy], duplicates.Copy] | None:
+        """Return the group and the copy chosen in the Duplicates list, while it's showing."""
+        row = self.duplicates.chosen()
+        if row is None or self.tabs.currentWidget() is not self.duplicates:
+            return None
+        return self.duplicates.copies_of(row), row.copy
+
     def _change_chosen(self) -> None:
         entry = self.changes.chosen()
         if entry is not None:
@@ -546,8 +718,29 @@ class ListPanel(QWidget):
             self.contextRequested.emit(*_spot(row.entry), rows.viewport().mapToGlobal(pos))
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Report the mouse leaving the rows."""
-        viewports = (self.largest.files.viewport(), self.changes.changes.viewport())
+        """Report the mouse leaving the rows, and the delete key on a chosen file."""
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+        ):
+            # The Mac's delete key is Backspace to Qt; fn-delete is Delete.
+            chosen = (
+                self.largest.chosen()
+                if watched is self.largest.files
+                else self.duplicates.chosen()
+                if watched is self.duplicates.groups
+                else None
+            )
+            if chosen is not None:
+                self.trashRequested.emit()
+                return True
+        viewports = (
+            self.largest.files.viewport(),
+            self.changes.changes.viewport(),
+            self.duplicates.groups.viewport(),
+        )
         if event.type() == QEvent.Type.Leave and watched in viewports:
             self.fileHovered.emit(None, -1)
         return super().eventFilter(watched, event)

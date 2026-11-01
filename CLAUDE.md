@@ -4,11 +4,15 @@ A macOS app that shows disk usage as a zoomable map of nested blocks.
 `docs/PLAN.md` is the plan and its status; `docs/DEVELOPER_GUIDE.md` has "Things learned the hard
 way", which saves real time.
 
-- **Never modify the user's files.** The app may make only two changes, each after a confirmation:
+- **Never modify the user's files.** The app may make only three changes, each after a
+  confirmation:
   - Move to Trash, through `finder.trash()`. Tests replace it so they never touch the real Trash.
   - Free Snapshot Space, through `unseen.thin_snapshots()` (`tmutil thinlocalsnapshots`). It
     removes local Time Machine snapshots, never files. A `conftest.py` guard fails any test that
     would run it for real.
+  - Replace Copies with Clones, through `clonify.replace_copies()` (decided 2026-10-31). Each
+    duplicate is checked byte for byte, then swapped for an APFS clone of the copy kept, with its
+    details; contents never change. Tests only run it on their own temporary files.
 
   Scans are saved in `~/Library/Application Support/DiskMap/` (`$DISKMAP_SUPPORT_DIR` overrides
   it; the tests set it).

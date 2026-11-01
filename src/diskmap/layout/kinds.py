@@ -264,3 +264,39 @@ class KindHighlight:
                     shown += ix.totals(b.dir).sizes[k]
             return ix.totals(box.dir).sizes[k] > shown
         return False
+
+
+#: Packages whose insides belong to the app that made them: removing one file from inside can
+#: break the app, or damage a library such as Photos'. Move to Trash is off for what's inside one.
+PROTECTED_SUFFIXES = (
+    ".app",
+    ".appex",
+    ".framework",
+    ".bundle",
+    ".plugin",
+    ".kext",
+    ".photoslibrary",
+    ".photolibrary",
+    ".aplibrary",
+    ".lrlibrary",
+    ".lrdata",
+    ".musiclibrary",
+    ".tvlibrary",
+    ".imovielibrary",
+    ".fcpbundle",
+    ".logicx",
+    ".band",
+    ".sparsebundle",
+    ".xcarchive",
+)
+
+
+def package_of(d: Dir) -> Dir | None:
+    """Return the outermost package that is or holds folder ``d``, or None if it's in none."""
+    found = None
+    node: Dir | None = d
+    while node is not None:
+        if node.parent is not None and node.name.lower().endswith(PROTECTED_SUFFIXES):
+            found = node
+        node = node.parent
+    return found

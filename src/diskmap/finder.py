@@ -1,7 +1,7 @@
 """Hand files to macOS: show them in Finder, open them, move them to the Trash.
 
-Moving to the Trash is the only change DiskMap ever makes to the user's files, and only after the
-user confirms it. It goes through ``NSFileManager``, as Finder does, so Put Back works.
+Moving to the Trash is one of the three changes DiskMap may make (see CLAUDE.md), and only after
+the user confirms it. It goes through ``NSFileManager``, as Finder does, so Put Back works.
 """
 
 from __future__ import annotations

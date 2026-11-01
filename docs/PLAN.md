@@ -501,7 +501,8 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
     - **Access levels:** folders unreadable in either scan are marked "not comparable" rather than
       new or removed. Comparing an admin scan with a normal one would otherwise call every locked
       folder new.
-14. **Duplicates** (feature 6):
+14. **Duplicates** (feature 6). **Built 2026-10-31.** Move to Trash is off inside packages
+    everywhere, not only for duplicates.
     - Item ▸ Find Duplicates in This Folder… (or the whole scan).
     - **Candidates:** files of at least 1 MB (a setting) that share their exact length with
       another. Files already sharing space don't count, since copying them again frees nothing:
@@ -515,8 +516,9 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
       Each group opens to its copies, with Quick Look, Show in Finder and Move to Trash for each.
     - **Copies inside a package** (Photos library, app bundle) are marked "remove it in its app",
       and Move to Trash is off for them, since trashing a file inside a library can damage it.
-    - **Turning copies into APFS clones** (same files, space shared) isn't in this milestone. It
-      would rewrite files, which needs a decision about the "never modify files" rule.
+    - **Turning copies into APFS clones** (same files, space shared): decided 2026-10-31 and
+      built as Replace Copies with Clones, a third documented exception to "never modify files".
+      Replaced copies are removed outright, after a byte-for-byte check, not moved to the Trash.
 
 **Later**
 

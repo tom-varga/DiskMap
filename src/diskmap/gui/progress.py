@@ -74,6 +74,17 @@ class ProgressPage(QWidget):
         self._path = current
         self._elide()
 
+    def show_stage(self, stage: str, done: int, total: int, current: str, by_bytes: bool) -> None:
+        """Show a stage of work that isn't a scan, such as finding duplicates, and how far it got."""
+        seconds = self._clock.elapsed() // 1000
+        amount = f"{fmt_size(done)} of {fmt_size(total)}" if by_bytes else f"{done:,} of {total:,}"
+        self.counts.setText(f"{stage}  ·  {amount}  ·  {seconds} s" if total else stage)
+        self.bar.setRange(0, 1000 if total else 0)
+        if total:
+            self.bar.setValue(min(1000, round(done * 1000 / total)))
+        self._path = current
+        self._elide()
+
     def set_note(self, text: str) -> None:
         """Show ``text`` under the counts, or nothing if it's empty."""
         self.note.setText(text)

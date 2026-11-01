@@ -4,10 +4,13 @@ DiskMap shows where your disk space goes. It draws a disk or folder as a map of 
 bigger a block, the more space it uses. You can zoom into any folder, see what everything is, and
 move what you don't need to the Trash.
 
-**DiskMap never changes your files.** The only thing it can do to them is Move to Trash, and it
-always asks first. You can put anything back from the Trash in Finder. Besides that, it can remove
-Time Machine's local snapshots to free space, again only when you ask (see
-[Freeing space macOS holds](#freeing-space-macos-holds)).
+**DiskMap never changes your files on its own.** It can do three things, each only when you ask
+and after it asks you:
+- **Move to Trash.** You can put anything back from the Trash in Finder.
+- **Remove Time Machine's local snapshots** to free space (see
+  [Freeing space macOS holds](#freeing-space-macos-holds)).
+- **Replace duplicate copies with clones,** which frees their space while every file stays where
+  it is, with the same contents (see [Finding duplicates](#finding-duplicates)).
 
 ## Contents
 
@@ -17,6 +20,7 @@ Time Machine's local snapshots to free space, again only when you ask (see
 - [Searching](#searching)
 - [The list beside the map](#the-list-beside-the-map)
 - [What changed since an earlier scan](#what-changed-since-an-earlier-scan)
+- [Finding duplicates](#finding-duplicates)
 - [Doing something with an item](#doing-something-with-an-item)
 - [What the sizes mean](#what-the-sizes-mean)
 - [Seeing everything](#seeing-everything)
@@ -155,8 +159,8 @@ the map hides: hundreds of big files scattered over many folders, each too small
   the file's block gets an orange outline. A file too small for a block of its own lights up the
   block it's merged into. The status bar shows its full path.
 - **Choosing a row** selects the file, and keeps it pointed out until you select something else on
-  the map. **Space** previews it, and right-clicking a row gives the same menu as on the map, Move
-  to Trash included.
+  the map. **Space** previews it, **delete** moves it to the Trash (after asking), and
+  right-clicking a row gives the same menu as on the map.
 - **Double-clicking a row** zooms the map into the file's folder.
 - **The list always shows the folder the map shows:** zoom in, go back or click the path above the
   map, and the list follows.
@@ -185,6 +189,50 @@ what shrank, what's new and what's gone.
 Comparing a scan made as an administrator with one that wasn't can look odd: folders only an
 administrator can read show up as new. Compare scans made the same way.
 
+## Finding duplicates
+
+Choose **Item ▸ Find Duplicates in "…"** (also in the right-click menu) to look for files with
+exactly the same contents in the selected folder, or the one the map shows. Only files of 1 MB or
+more are looked at; smaller ones rarely add up to much.
+
+- **How it checks:** files of the same length are compared by their first and last 64 KB, and
+  only those still alike are read in full. The progress page shows how far it's got, and **Stop**
+  ends it, keeping what it found so far.
+- **What doesn't count:** a hard link and an APFS clone already share their space with the
+  original, so removing one would free nothing.
+- **The Duplicates tab** of the list shows each group of identical files, the group with the
+  most space to gain first. A group's **Size** is what removing all but one copy would free.
+  Pointing at a copy shows it on the map; click it to select it, then press **delete** to move it
+  to the Trash (DiskMap asks first), or Quick Look it, and so on. A copy inside an app or a library is grey and can't be moved to the Trash
+  from here.
+- **Checking again is quick:** DiskMap remembers each file's fingerprint, and reads only files
+  that changed since.
+
+### Replacing copies with clones
+
+On a Mac's own disk (APFS), a **clone** is a file of its own that shares its contents' space with
+the file it was copied from. Replacing duplicate copies with clones of one of them frees their
+space, while every copy stays where it is, with the same name, contents and details (dates,
+permissions, Finder tags). If you change one later, only the changed part takes new space, and
+the others stay as they were.
+
+- **Right-click a group's heading** and choose **Replace Copies with Clones…**. DiskMap keeps one
+  copy (one inside an app, if there is one, since that can't be replaced) and replaces the rest.
+  To choose the one kept, right-click a copy and choose **Keep This Copy, Replace the Others with
+  Clones…**.
+- **It asks first,** saying how much it frees and which copies it will leave as they are.
+- **Each copy is checked byte for byte** just before it's replaced, then swapped for the clone in
+  one step, so a copy is never missing, even for a moment.
+- **Left as they are:** copies inside an app or a library, in synced folders (iCloud Drive,
+  Dropbox and the like, which could upload them again), on another disk, with other hard links,
+  or belonging to another user, and any that changed since the search.
+
+The map and the Duplicates list update straight away: the clones are counted once, and a group
+with nothing left to gain leaves the list.
+
+DiskMap reads files to compare them; it changes nothing unless you choose Move to Trash or Replace
+Copies with Clones.
+
 ## Doing something with an item
 
 Select a block, then use the **Item** menu or right-click it:
@@ -199,7 +247,8 @@ Select a block, then use the **Item** menu or right-click it:
 | **Rescan This Folder** (⌥⌘R) | Scans just that folder again, after you've changed something in it outside DiskMap. |
 | **Ignore This Folder** | Adds the folder to the ignore list (see [The ignore list](#the-ignore-list)). |
 | **Ignore Everything Named "…"** | Ignores everything with that name, anywhere. |
-| **Move to Trash…** (⌘⌫) | Moves the item to the Trash, after asking. The map and the saved scan update straight away. |
+| **Move to Trash…** (⌘⌫) | Moves the item to the Trash, after asking. The map and the saved scan update straight away. It's off for anything inside an app or a library (such as a Photos library), since removing one file from inside could damage it; the menu says which. Moving the whole app or library to the Trash still works. |
+| **Find Duplicates in "…"** | Looks for identical files in the selected folder, or the one the map shows (see [Finding duplicates](#finding-duplicates)). |
 
 The disk or folder you scanned can't be moved to the Trash from its own map.
 
@@ -325,7 +374,7 @@ The ignore list only changes the map. Scans still read everything.
 | ⇧⌘R | Show in Finder |
 | ⌥⌘C | Copy Path |
 | ⌥⌘R | Rescan This Folder |
-| ⌘⌫ | Move to Trash… |
+| ⌘⌫ | Move to Trash… (in the Largest and Duplicates lists, **delete** alone) |
 | Escape | Clear the selection |
 | ⌘, | Settings… |
 
@@ -358,6 +407,8 @@ Everything DiskMap keeps is in `~/Library/Application Support/DiskMap/`:
   old one, the old one is kept here: the 5 most recent, plus the first of each month for 6 months.
   For the startup disk that's about 350 MB at most. To stop keeping them, and delete the ones kept,
   turn off **Keep earlier scans** in **Settings…** (⌘,). `diskmap history` lists them.
+- `hashes.sqlite3` remembers the fingerprints of files compared when finding duplicates, so
+  checking again is quick. Deleting it only makes the next check slower.
 - `settings.json` holds your settings, and where the window was when you last closed it.
   DiskMap reopens it there.
 - `diskmap.log` is a log for troubleshooting.

@@ -8,7 +8,8 @@ still to come.
 ```
 src/diskmap/
   cli.py            Click: gui / scan / top / volumes / access, and the hidden scan-worker
-  finder.py         Show in Finder, Open, Move to Trash (one of the two changes ever made)
+  finder.py         Show in Finder, Open, Move to Trash (one of the three changes ever made)
+  clonify.py        Replace Copies with Clones: clonefile, copyfile, renamex_np (another of them)
   settings.py       Settings: the ignore list, as JSON in Application Support
   units.py          size and count formatting
   layout/
@@ -44,6 +45,7 @@ src/diskmap/
     walker.py       Scanner: thread pool, queue, hard links, progress, cancel; rescan()
     tree.py         Dir (one per folder, files in arrays) and Tree
     store.py        saved scans: zstd-compressed marshal chunks
+    duplicates.py   DuplicateFinder: same length, then same 64 KB ends, then SHA-256 (reads only)
     volumes.py      mounted volumes, per-volume usage, the Data-volume mapping
     access.py       Full Disk Access check, admin scan through osascript
     unseen.py       free / not-scanned / system-volume sizes, and what explains "not scanned"
@@ -310,6 +312,20 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   by one; smaller changes add up in `small`, per folder. The earlier tree stays loaded while
   comparing (about 530 MB for the whole disk), so the comparison can be redone after Move to
   Trash or a rescan.
+- **Duplicates** (`scan/duplicates.py`) run on the job runner, reading with 4 threads. Hard links
+  (counted as 0 bytes after the first) and APFS clones of each other share their space, so only
+  one of each counts. Full hashes are kept in `hashes.sqlite3` by real path, length and modified
+  time. Results are kept by path, so the Duplicates tab finds each copy again in the tree as it is
+  now and drops trashed ones. `/bin/cp -c` makes a clone in tests: the GNU `cp` some shells find
+  first can't.
+- **Replacing copies with clones** (`clonify.py`): for each copy, `why_not` (same volume, plain
+  file, one link, the user's, not synced, same length), `same_bytes` right then, `clonefile` of
+  the copy kept to a hidden temporary name beside it, `copyfile(COPYFILE_METADATA)` from the copy
+  plus its creation date with `setattrlist`, then `renamex_np(RENAME_SWAP)` and removing the
+  temporary name, which by then holds the old copy. A failure before the swap removes the clone
+  and leaves the copy. The job then rescans the folders involved, so the tree has the clone ids.
+- **Move to Trash is off inside packages** (`kinds.package_of`, `PROTECTED_SUFFIXES`): apps,
+  frameworks and libraries such as Photos'. The package itself can still be trashed.
 - **Search highlighting is its own pixmap** over the map: dim everywhere, then cleared over each
   match and over the title strips of folders holding matches. Searching never redraws the map.
 - **`qlmanage -p` crashes on every movie on macOS 27,** with an exception in AVKit
