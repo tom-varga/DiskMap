@@ -63,7 +63,12 @@ nothing.
   the largest is green, the next teal, then blue, purple and so on. Zoom into a folder and its own
   subfolders get a color each. To color by kind of file instead, see below.
 - **Hatched blocks** stand for many items too small to draw on their own. The block says how many
-  and how much space they use together. Zoom in to see them.
+  and how much space they use together. **Double-click one** to see just those items, each with
+  a block of its own; the path above the map says "… › 12 small items", and **‹** (Back) or
+  clicking the folder in the path shows all of the folder again. If the hatched block is too
+  small to click, **Go ▸ Show Small Items** opens it. The **This Folder** tab of the list beside the
+  map also lists everything in the folder, however small (see
+  [The list beside the map](#the-list-beside-the-map)).
 
 ### Coloring by kind of file
 
@@ -146,6 +151,13 @@ they take.
 Click the **List** button at the top right, or choose **View ▸ Show List** (⌘L), to open a panel
 beside the map; the button stays pressed while it's open, and clicking it again closes it. Drag
 the panel's edge to make it wider or narrower; DiskMap remembers whether it's open and how wide.
+
+**This Folder** lists everything directly in the folder the map shows, like a Finder window:
+subfolders and files, with Size, Modified and Kind, largest first (click a heading to sort by
+name, say). It's the easy way to find small files beside big folders, such as a few `.md` files
+next to folders of gigabytes, which are too small to have a block on the map. Pointing at a row,
+choosing it, Space, delete and the right-click menu work as in Largest (below); double-clicking a
+folder opens it.
 
 **Largest** lists the 500 largest files in the folder the map shows, largest first. It finds what
 the map hides: hundreds of big files scattered over many folders, each too small to stand out.

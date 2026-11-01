@@ -82,6 +82,7 @@ def window(qtbot, tree: Tree, sample: Path) -> MainWindow:
     qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)
     if not w.act_show_list.isChecked():
         w.act_show_list.trigger()
+    w.panel.tabs.setCurrentWidget(w.panel.largest)
     w.panel.largest.min_size.setCurrentIndex(0)  # any size: the sample's files are small
     return w
 

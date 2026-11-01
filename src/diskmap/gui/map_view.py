@@ -84,6 +84,9 @@ class MapView(QWidget):
         self.root_label = ""
         #: Blocks beside the root's contents, such as free space. Shown only at the root.
         self.extras: list[tm.Extra] = []
+        #: When not 0, the map shows only this many of the top folder's smallest items: the ones
+        #: merged into its block of small items, opened by double-clicking it.
+        self.small_only = 0
         self.ignore: Ignore = NOTHING
         self._groups: dict[Dir, int] = {}
         self._pixmap: QPixmap | None = None
@@ -126,6 +129,7 @@ class MapView(QWidget):
         if tree is not self.tree:
             self._selected_key = None
         self._selected_item = None
+        self.small_only = 0
         self.tree = tree
         self.top = top or (tree.root if tree else None)
         self._regroup()
@@ -134,10 +138,18 @@ class MapView(QWidget):
 
     def set_top(self, d: Dir) -> None:
         """Show folder ``d`` of the current tree."""
+        self.small_only = 0
         self.top = d
         self._regroup()
         self._invalidate()
         self.topChanged.emit(d)
+
+    def set_small_only(self, count: int) -> None:
+        """Show only the top folder's ``count`` smallest items (0: everything in it again)."""
+        if count != self.small_only:
+            self.small_only = count
+            self._invalidate()
+            self.topChanged.emit(self.top)
 
     def _regroup(self) -> None:
         # Each folder directly inside the one being shown gets its own color, so zooming into a
@@ -413,10 +425,17 @@ class MapView(QWidget):
                 logical=self.logical,
                 groups=self._groups,
                 ignore=self.ignore,
-                extras=self.extras if self.tree is not None and self.top is self.tree.root else (),
+                extras=(
+                    self.extras
+                    if self.tree is not None and self.top is self.tree.root and not self.small_only
+                    else ()
+                ),
+                small_only=self.small_only,
             )
             if self.root_label and self.tree is not None and self.top is self.tree.root:
                 self.root_box.name = self.root_label
+            if self.small_only:
+                self.root_box.name = f"{self.root_box.name}: {self.small_only:,} small items"
             self._find_selected(self.root_box)
         return self.root_box
 

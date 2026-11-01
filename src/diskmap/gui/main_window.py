@@ -388,10 +388,11 @@ class MainWindow(QMainWindow):
         self.act_up = a("Enclosing Folder", "Ctrl+Up", self.go_up)
         self.act_into = a("Zoom In", "Ctrl+Down", self.zoom_into_selection)
         self.act_top = a("Show Whole Scan", "Ctrl+Shift+Up", self.go_top)
+        self.act_small = a("Show Small Items", None, self.show_small_items)
         self.act_find = a("Find…", QKeySequence.StandardKey.Find, self.focus_search)
         self.act_find_next = a("Find Next", QKeySequence.StandardKey.FindNext, lambda: self.find_next(1))  # fmt: skip
         self.act_find_previous = a("Find Previous", QKeySequence.StandardKey.FindPrevious, lambda: self.find_next(-1))  # fmt: skip
-        self._menu("&Go", [self.act_home, None, self.act_back, self.act_forward, None, self.act_up, self.act_into, self.act_top, None, self.act_find, self.act_find_next, self.act_find_previous])  # fmt: skip
+        self._menu("&Go", [self.act_home, None, self.act_back, self.act_forward, None, self.act_up, self.act_into, self.act_top, self.act_small, None, self.act_find, self.act_find_next, self.act_find_previous])  # fmt: skip
 
         self.act_quick_look = a("Quick Look", "Space", self.quick_look)
         self.act_open_item = a("Open", "Ctrl+O", lambda: self._with_item(lambda i: finder.open_item(i.real_path)))  # fmt: skip
@@ -492,7 +493,8 @@ class MainWindow(QMainWindow):
             (self.act_admin_locked, not busy and have and bool(self._locked)),
             (self.act_stop, busy and self._scanner is not None),
             (self.act_home, self.pages.currentWidget() is not self.progress),
-            (self.act_back, on_map and self._history_pos > 0),
+            (self.act_back, on_map and (self._history_pos > 0 or bool(self.map.small_only))),
+            (self.act_small, on_map and self._small_block() is not None),
             (self.act_forward, on_map and 0 <= self._history_pos < len(self._history) - 1),
             (self.act_up, nested),
             (self.act_top, nested),
@@ -801,6 +803,7 @@ class MainWindow(QMainWindow):
     def zoom_to(self, d: Dir, record: bool = True) -> None:
         """Show folder ``d``, remembering where the map was for Back."""
         if d is self.map.top:
+            self.map.set_small_only(0)  # its small items were open: show all of it again
             return
         if record:
             if self._history_pos < 0 and self.map.top is not None:
@@ -811,8 +814,33 @@ class MainWindow(QMainWindow):
             self._history_pos = len(self._history) - 1
         self.map.set_top(d)
 
+    def open_small_items(self, d: Dir, count: int) -> None:
+        """Show the ``count`` items merged into folder ``d``'s block of small items, on their own.
+
+        Back, or clicking the folder in the path above the map, shows all of the folder again.
+        """
+        if d is not self.map.top:
+            self.zoom_to(d)
+        self.map.set_small_only(count)
+        self._update_actions()
+
+    def _small_block(self) -> tm.Box | None:
+        """Return the folder shown's own block of small items, if it has one."""
+        root = self.map.ensure_layout() if self.tree is not None else None
+        return next((b for b in root.children if b.kind == tm.SMALL), None) if root else None
+
+    def show_small_items(self) -> None:
+        """Go ▸ Show Small Items: open the folder shown's block of small items, however small."""
+        block = self._small_block()
+        if block is not None and self.map.top is not None:
+            self.open_small_items(self.map.top, block.index)
+
     def go_back(self) -> None:
-        """Show the folder shown before."""
+        """Show the folder shown before, or all of it again after opening its small items."""
+        if self.map.small_only:
+            self.map.set_small_only(0)
+            self._update_actions()
+            return
         if self._history_pos > 0:
             self._history_pos -= 1
             self.zoom_to(self._history[self._history_pos], record=False)
@@ -848,6 +876,9 @@ class MainWindow(QMainWindow):
     def _on_activated(self, item: Item) -> None:
         if item.kind == tm.UNSEEN:
             self.show_unseen()
+            return
+        if item.kind == tm.SMALL:
+            self.open_small_items(item.dir, item.index)
             return
         target = self._zoom_target(item)
         if target is not None:
@@ -1638,7 +1669,9 @@ class MainWindow(QMainWindow):
     def _render_crumb(self) -> None:
         """Show the path to the folder on the map, leaving out middle folders if it's too long.
 
-        The folders shown stay clickable; "…" stands for the ones left out.
+        The folders shown stay clickable; "…" stands for the ones left out. With the folder's
+        small items open, they come last ("Projects › 23 small items"), and the folder is a link
+        back to all of it.
         """
         d = self.map.top
         if d is None:
@@ -1646,7 +1679,13 @@ class MainWindow(QMainWindow):
             return
         chain = ancestors(d)
         names = [self.root_name if i == 0 else c.name for i, c in enumerate(chain)]
-        size = f"({fmt_size(d.logical_size if self.map.logical else d.size)})"
+        size = d.logical_size if self.map.logical else d.size
+        if self.map.small_only:
+            names.append(fmt_count(self.map.small_only, "small item"))
+            root = self.map.ensure_layout()
+            size = root.size if root is not None else size
+        count = len(names)
+        size_text = f"({fmt_size(size)})"
         room = self.crumb.contentsRect().width()
         plain, bold = self.crumb.fontMetrics(), QFontMetrics(_bold(self.crumb.font()))
         sep = "  ›  "
@@ -1656,26 +1695,26 @@ class MainWindow(QMainWindow):
             last = shown[-1]
             here = bold.horizontalAdvance(names[last] if last is not None else "")
             rest = plain.horizontalAdvance(text + sep if len(shown) > 1 else "")
-            return rest + here + plain.horizontalAdvance("   " + size)
+            return rest + here + plain.horizontalAdvance("   " + size_text)
 
         # Leave out folders from just below the top, keeping the top, the parent and the folder.
-        shown: list[int | None] = list(range(len(chain)))
+        shown: list[int | None] = list(range(count))
         gone = 0
-        while width(shown) > room and len(chain) - gone > 3:
+        while width(shown) > room and count - gone > 3:
             gone += 1
-            shown = [0, None, *range(1 + gone, len(chain))]
-        if width(shown) > room and len(chain) > 2:
-            shown = [None, len(chain) - 1]  # the folder alone
+            shown = [0, None, *range(1 + gone, count)]
+        if width(shown) > room and count > 2:
+            shown = [None, count - 1]  # the folder alone
         parts = []
         for i in shown[:-1]:
             if i is None:
                 parts.append("…")
-            else:
+            else:  # a folder: its link is its place in ancestors(), as _on_crumb expects
                 parts.append(
                     f"<a href='{i}' style='text-decoration:none'>{html.escape(names[i])}</a>"
                 )
-        here = html.escape(names[len(chain) - 1])
-        self.crumb.setText(sep.join([*parts, f"<b>{here}</b>"]) + f"&nbsp;&nbsp;&nbsp;{size}")
+        here = html.escape(names[count - 1])
+        self.crumb.setText(sep.join([*parts, f"<b>{here}</b>"]) + f"&nbsp;&nbsp;&nbsp;{size_text}")
         self.crumb.setToolTip(d.path() if None in shown else "")
 
     def _show_item(self, item: Item | None) -> None:

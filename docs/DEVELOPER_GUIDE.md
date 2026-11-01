@@ -33,7 +33,7 @@ src/diskmap/
     find.py         SearchField and Finder: runs a search in slices on the GUI thread
     action_button.py  ActionButton: a native push button that stands for a QAction; short labels
     elided_label.py ElidedLabel: one line that ends in "…" instead of widening the window
-    list_panel.py   ListPanel beside the map: the Largest and Kinds tabs (later Changes, Duplicates)
+    list_panel.py   ListPanel beside the map: This Folder, Largest, Kinds, Changes, Duplicates
     slices.py       Sliced: runs long work a slice at a time on the GUI thread
     quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
     colours.py      one hue per top-level folder, shaded by depth; one color per kind of file
@@ -326,6 +326,11 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   and leaves the copy. The job then rescans the folders involved, so the tree has the clone ids.
 - **Move to Trash is off inside packages** (`kinds.package_of`, `PROTECTED_SUFFIXES`): apps,
   frameworks and libraries such as Photos'. The package itself can still be trashed.
+- **Opening a block of small items** (`MapView.small_only`, `tm.layout(small_only=n)`): the map
+  lays out only the top folder's `n` smallest items, which are exactly the ones merged into its
+  small-items block, since the merge takes the smallest after sorting. It's a view of the
+  folder, not a place: it isn't in the Back history, Back and `zoom_to` the same folder close it,
+  and `set_top` resets it.
 - **Search highlighting is its own pixmap** over the map: dim everywhere, then cleared over each
   match and over the title strips of folders holding matches. Searching never redraws the map.
 - **`qlmanage -p` crashes on every movie on macOS 27,** with an exception in AVKit

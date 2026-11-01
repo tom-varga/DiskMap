@@ -160,12 +160,14 @@ class _Layout:
         groups: Mapping[Dir, int],
         ignore: Ignore,
         extras: Sequence[Extra],
+        small_only: int = 0,
     ) -> None:
         self.style = style
         self.logical = logical
         self.groups = groups
         self.ignore = ignore
         self.extras = extras
+        self.small_only = small_only
 
     def size(self, d: Dir) -> int:
         return d.logical_size if self.logical else d.size
@@ -207,6 +209,9 @@ class _Layout:
         if not items:
             return
         items.sort(key=lambda it: it[0], reverse=True)
+        if box.depth == 0 and self.small_only:
+            # Only the items merged into the folder's block of small items, given room of their own.
+            items = items[-self.small_only :]
         total = sum(it[0] for it in items)
         scale = cw * ch / total
         min_area = st.min_side * st.min_side
@@ -283,6 +288,7 @@ def layout(
     groups: Mapping[Dir, int] | None = None,
     ignore: Ignore = NOTHING,
     extras: Sequence[Extra] = (),
+    small_only: int = 0,
 ) -> Box:
     """Lay out folder ``top`` and everything in it inside the given rectangle.
 
@@ -291,12 +297,17 @@ def layout(
         ignore: items to merge into an "ignored" block in each folder.
         extras: blocks laid out beside ``top``'s contents, such as free space. The top block's
             size includes them.
+        small_only: lay out only ``top``'s smallest items, this many: the ones merged into its
+            block of small items at an earlier size, so they get room of their own. The top
+            block's size is then theirs.
     """
     groups = groups if groups is not None else top_level_groups(top.root(), logical)
-    lay = _Layout(style or Style(), logical, groups, ignore, extras)
+    lay = _Layout(style or Style(), logical, groups, ignore, extras, small_only)
     size = lay.size(top) + sum(e.size for e in extras if e.size > 0)
     box = Box(x, y, w, h, FOLDER, 0, size, top, top.name, group=group_of(top, groups))
     lay.fill(box)
+    if small_only:
+        box.size = sum(c.size for c in box.children)
     return box
 
 

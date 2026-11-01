@@ -1,5 +1,6 @@
 """The panel beside the map: lists that help find what to clean up.
 
+- **This Folder:** everything directly in the folder, like a Finder window, small files included.
 - **Largest:** the largest files in a folder, with size and age filters.
 - **Kinds:** how much of each kind of file a folder holds; choosing one lights it up on the map.
 - **Changes:** what changed since an earlier scan of the same disk or folder.
@@ -35,7 +36,7 @@ from ..layout.ignore import NOTHING, Ignore
 from ..layout.kinds import KindIndex, Totals, package_of
 from ..layout.largest import FileRef, largest_files
 from ..scan import duplicates
-from ..scan.tree import Dir, Tree
+from ..scan.tree import Dir, Tree, join
 from ..units import fmt_count, fmt_size
 from . import colours
 
@@ -72,6 +73,86 @@ class _Row(QTreeWidgetItem):
         if column == MODIFIED:
             return self.ref.mtime < other.ref.mtime
         return self.text(column).lower() < other.text(column).lower()
+
+
+class _EntryRow(QTreeWidgetItem):
+    """A file or folder directly in the panel's folder, sorting by size, date and name."""
+
+    def __init__(
+        self, name: str, d: Dir, index: int, size: int, mtime: int, kind: str, is_folder: bool
+    ) -> None:
+        when = time.strftime("%-d %b %Y", time.localtime(mtime)) if mtime > 0 else "—"
+        super().__init__([name + ("/" if is_folder else ""), fmt_size(size), when, kind])
+        #: The file's folder and its index there, or for a folder, itself and -1.
+        self.dir, self.index = d, index
+        self.size, self.mtime, self.is_folder = size, mtime, is_folder
+        self.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.setToolTip(0, d.path() if is_folder else join(d.path(), [name]))
+
+    def __lt__(self, other: QTreeWidgetItem) -> bool:
+        if not isinstance(other, _EntryRow):
+            return super().__lt__(other)
+        column = self.treeWidget().sortColumn() if self.treeWidget() else 1
+        if column == 1:
+            return self.size < other.size
+        if column == 2:
+            return self.mtime < other.mtime
+        return self.text(column).lower() < other.text(column).lower()
+
+
+class FolderTab(QWidget):
+    """Everything directly in the panel's folder, like a Finder window: the small files too."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.entries = QTreeWidget()
+        self.entries.setHeaderLabels(["Name", "Size", "Modified", "Kind"])
+        self.entries.setRootIsDecorated(False)
+        self.entries.setUniformRowHeights(True)
+        self.entries.setAlternatingRowColors(True)
+        self.entries.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.entries.setSortingEnabled(True)
+        self.entries.sortByColumn(1, Qt.SortOrder.DescendingOrder)
+        self.entries.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header = self.entries.header()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in ((0, 220), (1, 75), (2, 95)):
+            header.resizeSection(column, width)
+        self.summary = QLabel()
+        self.summary.setStyleSheet("color: gray")
+        self.summary.setWordWrap(True)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 6, 6, 6)
+        box.addWidget(self.entries, 1)
+        box.addWidget(self.summary)
+
+    def fill(self, scope: Dir, logical: bool, ignore: Ignore, where: str) -> None:
+        """List what's directly in ``scope`` (named ``where``), leaving out what's ignored."""
+        rows: list[QTreeWidgetItem] = []
+        for c in scope.dirs:
+            if not ignore.hides_dir(c):
+                size = c.logical_size if logical else c.size
+                rows.append(_EntryRow(c.name, c, -1, size, c.mtime, "Folder", True))
+        sizes = scope.logical if logical else scope.sizes
+        for i, name in enumerate(scope.file_names()):
+            if not ignore.hides_name(name):
+                kind = kinds.NAMES[kinds.extension_kind(name)]
+                rows.append(_EntryRow(name, scope, i, sizes[i], scope.mtimes[i], kind, False))
+        self.entries.setSortingEnabled(False)
+        self.entries.clear()
+        self.entries.addTopLevelItems(rows)
+        self.entries.setSortingEnabled(True)
+        folders = sum(1 for r in rows if isinstance(r, _EntryRow) and r.is_folder)
+        self.summary.setText(
+            f"{fmt_count(folders, 'folder')} and {fmt_count(len(rows) - folders, 'file')} directly "
+            f"in {where}. Double-click a folder to open it."
+        )
+
+    def chosen(self) -> _EntryRow | None:
+        """Return the file or folder in the selected row, if any."""
+        row = self.entries.currentItem()
+        return row if isinstance(row, _EntryRow) and row.isSelected() else None
 
 
 class LargestTab(QWidget):
@@ -486,7 +567,7 @@ class ListPanel(QWidget):
     kindsWanted = Signal()
     #: An earlier scan was chosen to compare with (its path), or none was (None).
     compareRequested = Signal(object)
-    #: The delete key was pressed on a chosen file in the Largest or Duplicates list.
+    #: The delete key was pressed on a chosen row in This Folder, Largest or Duplicates.
     trashRequested = Signal()
     #: Replace copies with clones: the group's copies, and the one to keep (None: DiskMap picks).
     clonesRequested = Signal(object, object)
@@ -505,6 +586,7 @@ class ListPanel(QWidget):
         self.kind_index: KindIndex | None = None
         self.largest = LargestTab()
         self.kinds = KindsTab()
+        self.folder = FolderTab()
         self.changes = ChangesTab()
         self.duplicates = DuplicatesTab()
         #: What the last search for duplicates found.
@@ -514,10 +596,27 @@ class ListPanel(QWidget):
         self.since = ""
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
+        self.tabs.addTab(self.folder, "This Folder")
         self.tabs.addTab(self.largest, "Largest")
         self.tabs.addTab(self.kinds, "Kinds")
         self.tabs.addTab(self.changes, "Changes")
         self.tabs.addTab(self.duplicates, "Duplicates")
+        entries = self.folder.entries
+        entries.itemSelectionChanged.connect(self._entry_chosen)
+        entries.setMouseTracking(True)
+        entries.itemEntered.connect(
+            lambda row, _c: (
+                self.fileHovered.emit(row.dir, row.index) if isinstance(row, _EntryRow) else None
+            )
+        )
+        entries.itemDoubleClicked.connect(
+            lambda row, _c: (
+                self.fileOpened.emit(row.dir, row.index) if isinstance(row, _EntryRow) else None
+            )
+        )
+        entries.customContextMenuRequested.connect(self._entry_context)
+        entries.viewport().installEventFilter(self)
+        entries.installEventFilter(self)  # the delete key
         copies = self.duplicates.groups
         copies.itemSelectionChanged.connect(self._copy_chosen)
         copies.setMouseTracking(True)
@@ -640,7 +739,9 @@ class ListPanel(QWidget):
             self.kinds.summary.setText("")
             return
         where = scope.path() if scope.parent else self.root_label or scope.name
-        if self.tabs.currentWidget() is self.largest:
+        if self.tabs.currentWidget() is self.folder:
+            self.folder.fill(scope, self.logical, self.ignore, where)
+        elif self.tabs.currentWidget() is self.largest:
             self.largest.fill(self.tree, scope, self.logical, self.ignore, self.root_label)
         elif self.tabs.currentWidget() is self.changes:
             self.changes.fill(self.comparison, scope, where, self.since)
@@ -649,12 +750,16 @@ class ListPanel(QWidget):
         else:
             index = self.kind_index
             usable = index is not None and index.done and index.has(scope)
-            where = scope.path() if scope.parent else self.root_label or scope.name
             self.kinds.fill(index.totals(scope) if usable and index else None, where)
 
     def clear_choice(self) -> None:
         """Deselect the rows, after something else was selected on the map."""
-        for rows in (self.largest.files, self.changes.changes, self.duplicates.groups):
+        for rows in (
+            self.folder.entries,
+            self.largest.files,
+            self.changes.changes,
+            self.duplicates.groups,
+        ):
             rows.blockSignals(True)
             rows.clearSelection()
             rows.blockSignals(False)
@@ -679,6 +784,18 @@ class ListPanel(QWidget):
         """Show what a search for duplicates found, in the Duplicates tab."""
         self.found = found
         self.refresh()
+
+    def _entry_chosen(self) -> None:
+        row = self.folder.chosen()
+        if row is not None:
+            self.fileChosen.emit(row.dir, row.index)
+
+    def _entry_context(self, pos: QPoint) -> None:
+        rows = self.folder.entries
+        row = rows.itemAt(pos)
+        if isinstance(row, _EntryRow):
+            rows.setCurrentItem(row)
+            self.contextRequested.emit(row.dir, row.index, rows.viewport().mapToGlobal(pos))
 
     def _copy_chosen(self) -> None:
         row = self.duplicates.chosen()
@@ -726,17 +843,17 @@ class ListPanel(QWidget):
             and event.modifiers() == Qt.KeyboardModifier.NoModifier
         ):
             # The Mac's delete key is Backspace to Qt; fn-delete is Delete.
-            chosen = (
-                self.largest.chosen()
-                if watched is self.largest.files
-                else self.duplicates.chosen()
-                if watched is self.duplicates.groups
-                else None
-            )
+            lists = {
+                id(self.folder.entries): self.folder.chosen,
+                id(self.largest.files): self.largest.chosen,
+                id(self.duplicates.groups): self.duplicates.chosen,
+            }
+            chosen = lists[id(watched)]() if id(watched) in lists else None
             if chosen is not None:
                 self.trashRequested.emit()
                 return True
         viewports = (
+            self.folder.entries.viewport(),
             self.largest.files.viewport(),
             self.changes.changes.viewport(),
             self.duplicates.groups.viewport(),
