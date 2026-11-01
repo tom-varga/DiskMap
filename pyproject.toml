@@ -86,6 +86,8 @@ convention = "google"
 "spikes/*" = ["D", "E", "B", "SIM", "UP", "C4", "I"]
 # `parent=QModelIndex()`-style defaults are the required signatures for Qt's API.
 "src/diskmap/gui/*.py" = ["B008"]
+# Declarations for the type checker only: the methods' docstrings are where they're defined.
+"src/diskmap/gui/window/base.py" = ["D102"]
 
 [tool.mypy]
 python_version = "3.14"

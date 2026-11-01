@@ -1,6 +1,7 @@
 """The panel beside the map: lists that help find what to clean up.
 
 - **This Folder:** everything directly in the folder, like a Finder window, small files included.
+- **Search:** the matches of the search typed above the map, everywhere or in the folder shown.
 - **Largest:** the largest files in a folder, with size and age filters.
 - **Kinds:** how much of each kind of file a folder holds; choosing one lights it up on the map.
 - **Changes:** what changed since an earlier scan of the same disk or folder.
@@ -35,6 +36,7 @@ from ..layout import changes, kinds
 from ..layout.ignore import NOTHING, Ignore
 from ..layout.kinds import KindIndex, Totals, package_of
 from ..layout.largest import FileRef, largest_files
+from ..layout.search import Matches
 from ..scan import duplicates
 from ..scan.tree import Dir, Tree, join
 from ..units import fmt_count, fmt_size
@@ -152,6 +154,90 @@ class FolderTab(QWidget):
     def chosen(self) -> _EntryRow | None:
         """Return the file or folder in the selected row, if any."""
         row = self.entries.currentItem()
+        return row if isinstance(row, _EntryRow) and row.isSelected() else None
+
+
+class SearchTab(QWidget):
+    """The matches of the search typed above the map, as a list, largest first."""
+
+    #: Where to look, as for find.Finder.mode, in the order of the "Look in" menu.
+    MODES = (
+        ("Everywhere", "everywhere"),
+        ("In the folder shown", "below"),
+        ("Only directly in the folder shown", "here"),
+    )
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.look_in = QComboBox()
+        for label, mode in self.MODES:
+            self.look_in.addItem(label, mode)
+        self.matches = QTreeWidget()
+        self.matches.setHeaderLabels(["Name", "Size", "Modified", "Folder"])
+        self.matches.setRootIsDecorated(False)
+        self.matches.setUniformRowHeights(True)
+        self.matches.setAlternatingRowColors(True)
+        self.matches.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.matches.setSortingEnabled(True)
+        self.matches.sortByColumn(1, Qt.SortOrder.DescendingOrder)
+        self.matches.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header = self.matches.header()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in ((0, 210), (1, 75), (2, 95)):
+            header.resizeSection(column, width)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        look = QHBoxLayout()
+        look.addWidget(QLabel("Look in:"))
+        look.addWidget(self.look_in, 1)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 6, 6, 6)
+        box.addLayout(look)
+        box.addWidget(self.summary)
+        box.addWidget(self.matches, 1)
+
+    def fill(self, found: Matches | None, where: str, logical: bool) -> None:
+        """List the matches of a search in ``where`` (None: no search)."""
+        self.matches.setSortingEnabled(False)
+        self.matches.clear()
+        if found is None:
+            self.summary.setText(
+                "Type in the search field above the map (⌘F) to list matches here."
+            )
+            self.matches.setSortingEnabled(True)
+            return
+        rows = []
+        for hit in found.hits:
+            d = hit.dir
+            if hit.is_folder:
+                size = d.logical_size if logical else d.size
+                rows.append(_EntryRow(d.name, d, -1, size, d.mtime, "Folder", True))
+            else:
+                name = hit.name()
+                kind = kinds.NAMES[kinds.extension_kind(name)]
+                size = (d.logical if logical else d.sizes)[hit.index]
+                rows.append(_EntryRow(name, d, hit.index, size, d.mtimes[hit.index], kind, False))
+            rows[-1].setText(3, hit.folder.path())
+        self.matches.addTopLevelItems(rows)
+        self.matches.setSortingEnabled(True)
+        if not found.count:
+            text = f"Nothing {where} is named like “{html.escape(found.query)}”."
+        else:
+            shown = (
+                f" The {len(found.hits):,} largest are listed."
+                if found.count > len(found.hits)
+                else ""
+            )
+            text = (
+                f"<b>{fmt_count(found.count, 'match', 'matches')}</b> for "
+                f"“{html.escape(found.query)}” {where}, {fmt_size(found.size)}.{shown}"
+            )
+        self.summary.setText(text)
+
+    def chosen(self) -> _EntryRow | None:
+        """Return the match in the selected row, if any."""
+        row = self.matches.currentItem()
         return row if isinstance(row, _EntryRow) and row.isSelected() else None
 
 
@@ -567,8 +653,10 @@ class ListPanel(QWidget):
     kindsWanted = Signal()
     #: An earlier scan was chosen to compare with (its path), or none was (None).
     compareRequested = Signal(object)
-    #: The delete key was pressed on a chosen row in This Folder, Largest or Duplicates.
+    #: The delete key was pressed on a chosen row in This Folder, Search, Largest or Duplicates.
     trashRequested = Signal()
+    #: "Look in" was changed in the Search tab (find.Finder's mode).
+    searchModeChanged = Signal(str)
     #: Replace copies with clones: the group's copies, and the one to keep (None: DiskMap picks).
     clonesRequested = Signal(object, object)
 
@@ -587,6 +675,10 @@ class ListPanel(QWidget):
         self.largest = LargestTab()
         self.kinds = KindsTab()
         self.folder = FolderTab()
+        self.searching = SearchTab()
+        #: The search typed above the map, and where it looked, for the Search tab.
+        self.search_found: Matches | None = None
+        self.search_where = ""
         self.changes = ChangesTab()
         self.duplicates = DuplicatesTab()
         #: What the last search for duplicates found.
@@ -597,10 +689,30 @@ class ListPanel(QWidget):
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.addTab(self.folder, "This Folder")
+        self.tabs.addTab(self.searching, "Search")
         self.tabs.addTab(self.largest, "Largest")
         self.tabs.addTab(self.kinds, "Kinds")
         self.tabs.addTab(self.changes, "Changes")
         self.tabs.addTab(self.duplicates, "Duplicates")
+        self.searching.look_in.currentIndexChanged.connect(
+            lambda i: self.searchModeChanged.emit(self.searching.look_in.itemData(i))
+        )
+        hits = self.searching.matches
+        hits.itemSelectionChanged.connect(self._hit_chosen)
+        hits.setMouseTracking(True)
+        hits.itemEntered.connect(
+            lambda row, _c: (
+                self.fileHovered.emit(row.dir, row.index) if isinstance(row, _EntryRow) else None
+            )
+        )
+        hits.itemDoubleClicked.connect(
+            lambda row, _c: (
+                self.fileOpened.emit(row.dir, row.index) if isinstance(row, _EntryRow) else None
+            )
+        )
+        hits.customContextMenuRequested.connect(self._hit_context)
+        hits.viewport().installEventFilter(self)
+        hits.installEventFilter(self)  # the delete key
         entries = self.folder.entries
         entries.itemSelectionChanged.connect(self._entry_chosen)
         entries.setMouseTracking(True)
@@ -741,6 +853,8 @@ class ListPanel(QWidget):
         where = scope.path() if scope.parent else self.root_label or scope.name
         if self.tabs.currentWidget() is self.folder:
             self.folder.fill(scope, self.logical, self.ignore, where)
+        elif self.tabs.currentWidget() is self.searching:
+            self.searching.fill(self.search_found, self.search_where, self.logical)
         elif self.tabs.currentWidget() is self.largest:
             self.largest.fill(self.tree, scope, self.logical, self.ignore, self.root_label)
         elif self.tabs.currentWidget() is self.changes:
@@ -756,6 +870,7 @@ class ListPanel(QWidget):
         """Deselect the rows, after something else was selected on the map."""
         for rows in (
             self.folder.entries,
+            self.searching.matches,
             self.largest.files,
             self.changes.changes,
             self.duplicates.groups,
@@ -784,6 +899,30 @@ class ListPanel(QWidget):
         """Show what a search for duplicates found, in the Duplicates tab."""
         self.found = found
         self.refresh()
+
+    def set_search_scope(self, mode: str) -> None:
+        """Show ``mode`` in the Search tab's "Look in" menu, without searching again."""
+        combo = self.searching.look_in
+        combo.blockSignals(True)
+        combo.setCurrentIndex(max(0, combo.findData(mode)))
+        combo.blockSignals(False)
+
+    def set_search(self, found: Matches | None, where: str) -> None:
+        """Show a search's matches (None: no search), found ``where`` ("in /Users", say)."""
+        self.search_found, self.search_where = found, where
+        self.refresh()
+
+    def _hit_chosen(self) -> None:
+        row = self.searching.chosen()
+        if row is not None:
+            self.fileChosen.emit(row.dir, row.index)
+
+    def _hit_context(self, pos: QPoint) -> None:
+        rows = self.searching.matches
+        row = rows.itemAt(pos)
+        if isinstance(row, _EntryRow):
+            rows.setCurrentItem(row)
+            self.contextRequested.emit(row.dir, row.index, rows.viewport().mapToGlobal(pos))
 
     def _entry_chosen(self) -> None:
         row = self.folder.chosen()
@@ -845,6 +984,7 @@ class ListPanel(QWidget):
             # The Mac's delete key is Backspace to Qt; fn-delete is Delete.
             lists = {
                 id(self.folder.entries): self.folder.chosen,
+                id(self.searching.matches): self.searching.chosen,
                 id(self.largest.files): self.largest.chosen,
                 id(self.duplicates.groups): self.duplicates.chosen,
             }
@@ -854,6 +994,7 @@ class ListPanel(QWidget):
                 return True
         viewports = (
             self.folder.entries.viewport(),
+            self.searching.matches.viewport(),
             self.largest.files.viewport(),
             self.changes.changes.viewport(),
             self.duplicates.groups.viewport(),

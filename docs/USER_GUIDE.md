@@ -138,13 +138,25 @@ they take.
   `*` (anything) or `?` (any one character) the whole name has to match, so `*.dmg` finds disk
   images and `IMG_????.HEIC` finds iPhone photos.
 - **A folder whose name matches** counts as one match, and everything in it lights up.
-- **Return** (or **⌘G**) shows the matches one at a time, largest first. If a match is too small
-  to see, the map zooms into the folder holding it, and **‹** goes back as usual. **⇧⌘G** goes
-  back a match.
+- **Return** lists the matches in the **Search** tab beside the map (opening it if needed), with
+  the largest chosen and pointed out on the map; the map doesn't move. Use the arrow keys to go
+  through them.
+- **⌘G** (Go ▸ Find Next) shows the matches one at a time on the map instead, largest first. If a
+  match is too small to see, the map zooms into the folder holding it, and **‹** goes back as
+  usual. **⇧⌘G** goes back a match.
 - **Matches too small for a block of their own** light up the block of small items they're in,
   or the folder that's too small to show its contents.
 - **Escape** in the search field clears it. The search runs again by itself after Move to Trash
   or a rescan.
+- **As a list:** with the list beside the map open (⌘L), the **Search** tab lists the matches,
+  largest first, and comes to the front when you search. Its rows work like the other tabs':
+  point at one to see it on the map, click to select it, press delete to move it to the Trash.
+- **Where to look:** the Search tab's **Look in** menu chooses **In the folder shown** (and
+  everything inside it; the usual choice, and the whole scan when you're at its top), **Only
+  directly in the folder shown**, or **Everywhere**. DiskMap remembers which you chose.
+  With the last, `*.md` while looking at `~/Projects` finds just the few `.md` files there,
+  not thousands in the folders inside it. The folder is the one shown when you typed the search;
+  stepping through the matches doesn't change it.
 
 ## The list beside the map
 

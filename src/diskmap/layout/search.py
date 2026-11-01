@@ -136,19 +136,34 @@ class Matches:
 class Search:
     """A search of a tree, done a slice at a time with :meth:`step`."""
 
-    def __init__(self, tree: Tree, query: str, logical: bool = False) -> None:
+    def __init__(
+        self,
+        tree: Tree,
+        query: str,
+        logical: bool = False,
+        top: Dir | None = None,
+        inside: bool = True,
+    ) -> None:
+        """Get ready to search ``tree`` for ``query``.
+
+        Args:
+            top: search only this folder (default: the whole tree).
+            inside: also search inside ``top``'s folders. Without it, only the files and folders
+                directly in ``top`` are looked at.
+        """
+        top = top or tree.root
+        self._inside = inside
         self.matches = Matches(query)
         self._logical = logical
         body = _body(query)
         # A whole name, between NULs or at either end of the joined names.
         self._in_names = re.compile(f"(?:(?<=\0)|^){body}(?=\0|$)", re.IGNORECASE)
         self._name = re.compile(body, re.IGNORECASE)
-        self._stack = list(tree.root.dirs)
-        self._root = tree.root
+        self._stack = list(top.dirs)
         self._heap: list[Hit] = []
         self._order = count()
         self.done = False
-        self._check_files(tree.root)
+        self._check_files(top)
 
     def step(self, folders: int = 5000) -> bool:
         """Search up to ``folders`` more folders; return True once the search is finished."""
@@ -161,8 +176,9 @@ class Search:
             if self._name.fullmatch(d.name):
                 self._add(d, -1, d.logical_size if self._logical else d.size)
                 continue  # everything inside matches too, and counts with the folder
-            self._check_files(d)
-            stack.extend(d.dirs)
+            if self._inside:
+                self._check_files(d)
+                stack.extend(d.dirs)
         if not stack:
             self._finish()
         return self.done

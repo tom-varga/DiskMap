@@ -6,10 +6,25 @@ how much space each folder and file uses.
 Built with the same stack and conventions as `~/Projects/MediaRater` (see
 `~/Projects/PROJECT_TOOLING_PLAYBOOK.md`). "DiskMap" is a working name.
 
-## Status (2026-10-31)
+## Status (2026-11-01)
 
-**v1 is built: milestones 1, 2 and 4–8.** Milestone 3 needs two checks only you can run (below).
-`make ci` passes (125 tests). `make dmg` builds a 46 MB `DiskMap.dmg`.
+**v1 and Phase 2 are built: milestones 1–14.** `make ci` passes (254 tests), on this Mac and in
+GitHub Actions (the repository is `tom-varga/DiskMap`, private). `make dmg` builds `DiskMap.dmg`.
+
+- **Milestone 3's checks are done:** `make cert` made the signing identity, so Full Disk Access
+  survives rebuilds, and admin scans (full, and of just the locked folders) have been run.
+- **Phase 2** (milestones 9–14): earlier scans kept and compared, search, the list beside the map
+  (This Folder, Search, Largest, Kinds, Changes, Duplicates), coloring by kind, and duplicates.
+- **Added along the way:**
+  - **Viewing files:** Finder's Quick Look panel on Space, and the hover card that explains Not
+    Scanned.
+  - **Freeing space:** Free Snapshot Space, and Replace Copies with Clones.
+  - **Small items:** opening a block of small items.
+  - **The window:** native buttons, and a window that can be made about 820 points narrow.
+  - **Under the hood:** the main window split into parts (`gui/window/`), and GUI tests that
+    really run off-screen.
+- **Changes DiskMap may make** are listed in `CLAUDE.md`: Move to Trash, removing local snapshots,
+  and replacing duplicate copies with clones, each only after a confirmation.
 
 ### Acceptance test (2026-10-31)
 
@@ -21,7 +36,7 @@ Built with the same stack and conventions as `~/Projects/MediaRater` (see
 | Hover | instant | 6 µs to find the block and build its tooltip |
 | Totals against `du -sk` | equal | Equal for `~/Library`, `/Applications`, `/opt`, `~/Movies`, `~/Projects` and `Extreme Pro/Everything` |
 | External drive on its own | works | `/Volumes/Extreme Pro`: 68k files in 0.5 s |
-| Not Scanned shrinks with Full Disk Access, then with an admin scan | — | **Not run yet:** needs `make cert`, the permission, and your password |
+| Not Scanned shrinks with Full Disk Access, then with an admin scan | — | **Yes** (2026-10-31): 856 unreadable folders without either, 249 with Full Disk Access, 70 after an admin scan, all protected by macOS from everyone. What's left unseen is mostly local Time Machine snapshots. |
 | First scan after a restart | — | **Not measured:** every timing above had folder data cached |
 
 **Found by the acceptance test, and fixed: APFS clones were counted once per copy.**
@@ -447,8 +462,9 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
     - **Highlighting:** blocks that match are outlined, and the rest are dimmed. A folder whose
       name matches counts as a match, and so does everything in it.
     - **Status bar:** "57 matches in 23 folders, 4.1 GB".
-    - **Moving between matches:** Return or ⌘G goes to the next match, zooming to its folder and
-      selecting it. ⇧⌘G goes back. Esc clears the search.
+    - **Moving between matches:** ⌘G goes to the next match, zooming to its folder and selecting
+      it. ⇧⌘G goes back. Esc clears the search. (Changed 2026-11-01: Return now lists the matches
+      in the Search tab instead of zooming, and searches look in the folder shown by default.)
     - It runs in the background as you type, after a 250 ms pause, since a whole disk takes about
       0.4 s.
 11. **The list panel, with the largest files** (feature 2). **Built 2026-10-31.**

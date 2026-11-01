@@ -155,6 +155,12 @@ def test_kinds_tab_and_lighting_up_a_kind(qtbot, window: MainWindow):
     window.finder.finish_now()
     assert window.panel.kinds.chosen() is None and window.map.matches.count == 2
     window.search.setText("")
+    window.panel.tabs.setCurrentWidget(window.panel.kinds)  # the search showed its own tab
+    photos_row = next(
+        table.topLevelItem(i)
+        for i in range(table.topLevelItemCount())
+        if table.topLevelItem(i).text(0) == "Photos and Images"
+    )
     photos_row.setSelected(True)
     table.clearSelection()  # choosing no kind turns it off
     assert window.map.matches is None

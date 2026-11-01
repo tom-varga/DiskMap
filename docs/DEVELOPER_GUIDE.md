@@ -21,7 +21,18 @@ src/diskmap/
     changes.py      Comparison: what changed since an earlier scan, a slice at a time (no Qt)
   gui/
     __init__.py     run_gui()
-    main_window.py  pages (home, progress, map), menus, history; runs jobs on the JobRunner
+    main_window.py  MainWindow: put together from window/; makes the pages, menus and status bar
+    window/         the main window's parts, one class per job, each a WindowBase:
+      base.py         WindowBase: the shared state and cross-part methods, for the type checker
+      scanning.py     opening, scanning (as the user or root), loading, saving, the jobs' results
+      navigation.py   moving around, small items, the bar above the map and its path
+      item_actions.py the item menu, Quick Look, Copy Path, Move to Trash, ignoring
+      space.py        the Not Scanned card and panel, Free Snapshot Space
+      search.py       search, and stepping through matches
+      kinds.py        coloring by kind, and lighting up a kind
+      compare.py      comparing with an earlier scan
+      duplicates.py   finding duplicates, Replace Copies with Clones
+      listing.py      the list panel and what its rows do
     home.py         HomePage: location tiles, Recent Scans, the access banner
     progress.py     ProgressPage: a running scan's counts, folder and Stop button
     unseen_dialog.py  the Not Scanned panel
@@ -331,6 +342,12 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   small-items block, since the merge takes the smallest after sorting. It's a view of the
   folder, not a place: it isn't in the Back history, Back and `zoom_to` the same folder close it,
   and `set_top` resets it.
+- **The main window is put together from parts** (`gui/window/`), each a subclass of
+  `WindowBase`, so each job's code is in one place. They're still one object: every method is
+  `window.something`, as before. `WindowBase` declares, under `TYPE_CHECKING` only, the state
+  `MainWindow.__init__` makes and the methods one part calls on another, so mypy checks each part
+  on its own. A part's method that calls a method of another part needs that method declared
+  there.
 - **Search highlighting is its own pixmap** over the map: dim everywhere, then cleared over each
   match and over the title strips of folders holding matches. Searching never redraws the map.
 - **`qlmanage -p` crashes on every movie on macOS 27,** with an exception in AVKit

@@ -128,7 +128,9 @@ def test_search_field_dims_the_rest_of_the_map(qtbot, window: MainWindow):
     type_search(window, "*.pdf")
     m = window.map.matches
     assert m is not None and m.count == 2
-    assert window.info.text().startswith("2 matches for “*.pdf” in 1 folder")
+    assert window.info.text().startswith(
+        f"2 matches for “*.pdf” in {window.root_name} (1 folder"
+    )  # in the folder shown, which is the whole scan here
     overlay = window.map.render_overlay().toImage()
     dpr = overlay.devicePixelRatio()
     root = window.map.ensure_layout()
@@ -155,9 +157,22 @@ def test_typing_searches_after_a_pause(qtbot, window: MainWindow):
 
 
 @pytest.mark.gui
+def test_return_lists_the_matches_without_zooming(qtbot, window: MainWindow, sample: Path):
+    window.zoom_to(window.tree.find(str(sample / "docs")))
+    window.search.setText("*.pdf")
+    QTest.keyClick(window.search, Qt.Key.Key_Return)  # before the typing pause is even over
+    assert window.panel.isVisible() and window.panel.tabs.currentWidget() is window.panel.searching
+    rows = window.panel.searching.matches
+    assert rows.currentItem().text(0) == "Invoice 2024.PDF" and rows.hasFocus()
+    assert window.map.selected.name == "Invoice 2024.PDF"
+    assert window.map.top.name == "docs"  # the map didn't move
+    QTest.keyClick(rows, Qt.Key.Key_Down)  # the arrow keys move through them
+    assert window.map.selected.name == "invoice-old.pdf"
+
+
 def test_find_next_shows_each_match_largest_first(qtbot, window: MainWindow, sample: Path):
     type_search(window, "invoice")
-    QTest.keyClick(window.search, Qt.Key.Key_Return)
+    window.act_find_next.trigger()
     assert window.map.selected.name == "Invoices"
     assert window.info.text().startswith(f"Match 1 of 3: {sample / 'Invoices'}")
     window.act_find_next.trigger()
@@ -194,3 +209,61 @@ def test_search_follows_changes_to_the_scan(qtbot, window: MainWindow, sample: P
     window.move_to_trash()
     window.finder.finish_now()
     assert window.map.matches.count == 1
+
+
+def test_searching_a_folder_with_or_without_its_folders(tree: Tree):
+    docs = tree.find(tree.root.name + "/docs")
+    inside = Search(tree, "*.pdf", top=docs).run()
+    assert {h.name() for h in inside.hits} == {"Invoice 2024.PDF", "invoice-old.pdf"}
+    direct = Search(tree, "*.bin", top=docs, inside=False).run()
+    assert {h.name() for h in direct.hits} == {"a-link.bin"}  # not big.bin, deeper down
+    folders = Search(tree, "deep", top=docs, inside=False).run()
+    assert [h.name() for h in folders.hits] == ["deep"]  # folders directly in it count
+
+
+@pytest.mark.gui
+def test_search_results_as_a_list(qtbot, window: MainWindow, sample: Path):
+    if not window.act_show_list.isChecked():
+        window.act_show_list.trigger()
+    tab = window.panel.searching
+    type_search(window, "*.pdf")
+    assert window.panel.tabs.currentWidget() is tab  # the results come to the front
+    names = [tab.matches.topLevelItem(i).text(0) for i in range(tab.matches.topLevelItemCount())]
+    assert names == ["Invoice 2024.PDF", "invoice-old.pdf"]
+    assert "2 matches" in tab.summary.text() and f"in {window.root_name}" in tab.summary.text()
+    tab.matches.setCurrentItem(tab.matches.topLevelItem(1))
+    assert window.map.selected.name == "invoice-old.pdf"
+    # Only directly in the folder shown: *.bin in the scan's top folder is just a.bin.
+    window.go_top()
+    tab.look_in.setCurrentIndex(2)
+    type_search(window, "*.bin")
+    names = [tab.matches.topLevelItem(i).text(0) for i in range(tab.matches.topLevelItemCount())]
+    assert names == ["a.bin"]
+    assert f"directly in {sample.name}" in tab.summary.text()
+    # In the folder shown (and below): from docs, big.bin too, and the folder stays as typed
+    # even when Find Next zooms in.
+    window.zoom_to(window.tree.find(str(sample / "docs")))
+    tab.look_in.setCurrentIndex(1)
+    window.finder.finish_now()
+    assert {h.name() for h in window.map.matches.hits} == {"big.bin", "a-link.bin"}
+    window.find_next()
+    assert window.finder.scope_path == str(sample / "docs")
+    tab.look_in.setCurrentIndex(0)
+    window.finder.finish_now()
+    assert "a.bin" in {h.name() for h in window.map.matches.hits}
+    window.search.setText("")
+    assert tab.matches.topLevelItemCount() == 0 and "Type in the search field" in tab.summary.text()
+
+
+@pytest.mark.gui
+def test_look_in_is_remembered(qtbot, window: MainWindow):
+    from diskmap.settings import Settings
+
+    look_in = window.panel.searching.look_in
+    assert look_in.currentData() == "below" and window.finder.mode == "below"  # the default
+    look_in.setCurrentIndex(look_in.findData("here"))
+    assert Settings.load().search_scope == "here" and window.finder.mode == "here"
+    again = MainWindow()
+    qtbot.addWidget(again)
+    assert again.panel.searching.look_in.currentData() == "here"
+    assert again.finder.mode == "here"

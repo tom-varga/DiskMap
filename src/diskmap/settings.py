@@ -34,6 +34,9 @@ class Settings:
     #: Show the list panel beside the map, and how wide it was last (0: not yet set).
     show_list: bool = False
     list_width: int = 0
+    #: Where a search looks: "everywhere", "below" (the folder shown and in it), or "here" (only
+    #: directly in the folder shown).
+    search_scope: str = "below"
 
     @classmethod
     def load(cls) -> Settings:
@@ -66,6 +69,9 @@ class Settings:
             colour_by = data.get("colour_by")
             if colour_by in ("folder", "kind"):
                 s.colour_by = colour_by
+            scope = data.get("search_scope")
+            if scope in ("everywhere", "below", "here"):
+                s.search_scope = scope
             width = data.get("list_width")
             if isinstance(width, int) and not isinstance(width, bool):
                 s.list_width = width

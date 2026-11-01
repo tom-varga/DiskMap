@@ -7,14 +7,19 @@ from two threads at once.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QElapsedTimer, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from ..layout.search import Matches, Search
-from ..scan.tree import Tree
+from ..scan.tree import Dir, Tree
 
 PAUSE_MS = 250
+
+#: Where to look: the whole scan, the folder shown and everything in it, or only directly in it.
+EVERYWHERE, BELOW, HERE = "everywhere", "below", "here"
 SLICE_MS = 12
 
 
@@ -53,6 +58,12 @@ class Finder(QObject):
         self.tree: Tree | None = None
         self.logical = False
         self.matches: Matches | None = None
+        #: Where to look (EVERYWHERE, BELOW or HERE), and for the last two, the folder: the one
+        #: shown when the search was typed, kept by path so it's found again after a change.
+        self.mode = BELOW
+        self.scope_path: str | None = None
+        #: Returns the folder the map shows; the window sets it.
+        self.current_folder: Callable[[], Dir | None] = lambda: None
         self._search: Search | None = None
         self._pause = QTimer(self, singleShot=True, interval=PAUSE_MS)
         self._pause.timeout.connect(self.restart)
@@ -75,8 +86,19 @@ class Finder(QObject):
         self.tree, self.logical = tree, logical
         self.restart()
 
+    def set_mode(self, mode: str) -> None:
+        """Look everywhere, in the folder shown and below, or only directly in it; search again."""
+        self.mode = mode
+        self._take_scope()
+        self.restart()
+
+    def _take_scope(self) -> None:
+        folder = self.current_folder() if self.mode != EVERYWHERE else None
+        self.scope_path = folder.path() if folder is not None else None
+
     def _typed(self, text: str) -> None:
         if text.strip():
+            self._take_scope()
             self._pause.start()
         else:
             self.restart()  # cleared: at once
@@ -91,7 +113,10 @@ class Finder(QObject):
                 self.matches = None
                 self.finished.emit(None)
             return
-        self._search = Search(self.tree, self.query, self.logical)
+        top = self.tree.find(self.scope_path) if self.scope_path else None
+        if self.scope_path and top is None:
+            top = self.tree.root  # the folder is gone: look everywhere
+        self._search = Search(self.tree, self.query, self.logical, top, self.mode != HERE)
         self.started.emit(self.query)
         self._slice.start()
 
