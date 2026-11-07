@@ -69,8 +69,10 @@ dmg: app  ## Package the app as a drag-to-install .dmg (dist/DiskMap.dmg)
 	mkdir -p "dist/.dmg-staging"
 	cp -R "dist/$(APP_NAME).app" "dist/.dmg-staging/"
 	ln -s /Applications "dist/.dmg-staging/Applications"
-	hdiutil create -volname "$(APP_NAME)" -srcfolder "dist/.dmg-staging" \
-		-ov -format UDZO "dist/$(APP_NAME).dmg"
+	@# diskutil replaces `hdiutil create -srcfolder`, which macOS 27 calls deprecated. ULFO
+	@# (LZFSE) is smaller than the old UDZO and opens on macOS 10.11 or later.
+	diskutil image create from --format ULFO --volumeName "$(APP_NAME)" \
+		"dist/.dmg-staging" "dist/$(APP_NAME).dmg"
 	rm -rf "dist/.dmg-staging"
 	@echo "\nCreated dist/$(APP_NAME).dmg"
 

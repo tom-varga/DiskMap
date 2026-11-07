@@ -226,7 +226,9 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   nothing asks. Otherwise the bundle stays signed ad hoc.
 - **The spec bundles `docs/USER_GUIDE.md`.** In the app it's found at `sys._MEIPASS/docs`, a link
   to `Contents/Resources/docs`.
-- **`make dmg`** stages the app with an `/Applications` link and runs `hdiutil create`.
+- **`make dmg`** stages the app with an `/Applications` link and runs `diskutil image create from`
+  (ULFO). macOS 27 calls `hdiutil create -srcfolder` deprecated; the replacement makes an APFS
+  image, 39 MB rather than UDZO's 46 MB.
 - **`app_entry.py`** sends `scan-worker` to the CLI. An admin scan in the packaged app runs the
   app's own executable as root with that argument.
 - **Check a build** by running `dist/DiskMap.app/Contents/MacOS/DiskMap` directly, so its output
