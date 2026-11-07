@@ -87,7 +87,8 @@ app = BUNDLE(
         "NSHighResolutionCapable": True,
         "CFBundleShortVersionString": APP_VERSION,
         "NSHumanReadableCopyright": "Personal tool.",
-        "LSMinimumSystemVersion": "13.0",
+        # What the bundled Qt libraries need (their LC_BUILD_VERSION minos), not what Python needs.
+        "LSMinimumSystemVersion": "14.4",
         # Folders the app reads without Full Disk Access still trigger these
         # standard prompts; the strings explain why.
         "NSDocumentsFolderUsageDescription": "DiskMap measures how much space your files use.",

@@ -3,24 +3,25 @@
 See where disk space goes, as a zoomable map of nested blocks sized by how much space each folder
 and file uses.
 
-**Status:** the app works end to end: a home page with your disks and recent scans, fast scans
-with progress, and a map you can hover, zoom and act on (Quick Look, Show in Finder, Move to
-Trash), Free Space and Not Scanned blocks that explain what couldn't be seen, and an ignore
-list. v1 is complete; see [the plan](docs/PLAN.md) for the acceptance results.
+**Status:** complete: v1 and Phase 2 are built (see [the plan](docs/PLAN.md)). Besides the map
+and fast scans, it lists a folder's contents, the largest files and search results beside the
+map, colors by kind of file, compares with earlier scans, finds duplicates, and explains the
+space it couldn't see.
 
 - **Fast:** a whole Macintosh HD (2.9 million entries) scans in about 12 seconds, reading folders
   with macOS's bulk directory call from 8 threads.
 - **Honest totals:** space actually used on disk, hard links and APFS clones counted once, other
   volumes never entered. It says how much it couldn't see and why.
 - **Can see more:** with Full Disk Access, or with an admin scan as root.
-- **Never changes your files.**
+- **Never changes your files on its own:** only Move to Trash, removing local Time Machine
+  snapshots, and replacing duplicate copies with clones, each when you ask and after it asks.
 
-📖 [User Guide](docs/USER_GUIDE.md) · 🛠 [Developer Guide](docs/DEVELOPER_GUIDE.md) ·
-📐 [Plan](docs/PLAN.md)
+👋 **[About and installing](docs/ABOUT.md)** · 📖 **[User Guide](docs/USER_GUIDE.md)** ·
+🛠 [Developer Guide](docs/DEVELOPER_GUIDE.md) · 📐 [Plan](docs/PLAN.md)
 
 ## Requirements
 
-- macOS on Apple Silicon
+- macOS 14.4 or later, on Apple Silicon
 - Python 3.14 and [uv](https://docs.astral.sh/uv/)
 
 ## Setup and use
