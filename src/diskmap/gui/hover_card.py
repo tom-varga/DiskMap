@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixm
 from PySide6.QtWidgets import QFileIconProvider, QFrame, QGridLayout, QLabel, QWidget
 
 from ..layout import treemap as tm
-from . import colours
+from . import colours, themed
 from .items import Card, Item
 
 #: Milliseconds from the mouse reaching the map to the first card.
@@ -107,10 +107,11 @@ class HoverCard(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setObjectName("card")
-        self.setStyleSheet(
+        themed.set_sheet(
+            self,
             "#card { background: palette(window); border: 1px solid palette(mid); }"
             "#card QLabel { background: transparent; }"
-            "#card QLabel[role='key'] { color: gray; }"
+            "#card QLabel[role='key'] { color: gray; }",
         )
         self.icon = QLabel()
         self.icon.setFixedSize(ICON, ICON)

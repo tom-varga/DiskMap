@@ -360,6 +360,10 @@ The status bar only shows with the map. The Go, Item and View actions only work 
     reaches DiskMap.
   - **It updates a moment later:** after `reloadData` or `orderOut:` it reports the old item and
     `isVisible` for a short while. `QuickLook` therefore records whether it's open itself.
+- **A style sheet's `palette(...)` colors are read once, when it's set.** After the Mac switched
+  to dark mode, the hover card kept its light background while its text turned white. Use
+  `themed.set_sheet()` for a style sheet that names palette colors: it sets the sheet again when
+  the palette changes. `tests/test_dark_mode.py` switches the palette to check.
 
 ## Testing
 

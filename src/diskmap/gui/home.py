@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from ..scan import access, store, volumes
 from ..units import fmt_count, fmt_size
+from . import themed
 
 _ROLE = Qt.ItemDataRole.UserRole
 
@@ -113,10 +114,11 @@ class HomePage(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setStyleSheet(
+        themed.set_sheet(
+            self,
             "#tile { border: 1px solid palette(mid); border-radius: 8px; }"
             "#tile:hover { background: palette(midlight); }"
-            "#banner { border-radius: 8px; background: palette(alternate-base); }"
+            "#banner { border-radius: 8px; background: palette(alternate-base); }",
         )
         self.banner = QFrame()
         self.banner.setObjectName("banner")
