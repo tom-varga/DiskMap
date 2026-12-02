@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from PySide6.QtCore import QElapsedTimer, Qt, Signal
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QStyle,
+    QStyleFactory,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..units import fmt_count, fmt_size
 
@@ -22,6 +30,11 @@ class ProgressPage(QWidget):
         font.setBold(True)
         self.title.setFont(font)
         self.bar = QProgressBar()
+        # The Mac style's busy bar never stops animating once it has started, even hidden or
+        # deleted: an idle window kept using 5-10% of the CPU. Fusion's stops when it's hidden.
+        self._bar_style: QStyle | None = QStyleFactory.create("Fusion")
+        if self._bar_style is not None:
+            self.bar.setStyle(self._bar_style)
         self.bar.setTextVisible(False)
         self.bar.setFixedWidth(460)
         self.counts = QLabel()

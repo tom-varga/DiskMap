@@ -382,6 +382,12 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   the layout straight after showing the window can get one made at an earlier width. Wait until
   `round(map.ensure_layout().w) == map.width()`. Tests that need a block of small items also need
   the small files well under 16 px² each (`Style.min_side` squared), not just under.
+- **The Mac style's busy progress bar never stops.** Once a `QProgressBar` with range 0–0 has
+  been drawn in the macOS style (Qt 6.12), its animation keeps redrawing at the screen's refresh
+  rate, after the bar is hidden, given a range, or deleted. Opening one saved scan left DiskMap
+  using 7% of the CPU while idle until it quit. The progress page's bar uses the Fusion style,
+  whose animation stops when the bar is hidden; the home page's bars are never busy. A sampled
+  stack (`sample <pid> 5`) full of `NSProgressIndicator drawRect` is the sign.
 
 ## Testing
 
