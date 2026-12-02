@@ -58,8 +58,9 @@ src/diskmap/
     store.py        saved scans: zstd-compressed marshal chunks
     duplicates.py   DuplicateFinder: same length, then same 64 KB ends, then SHA-256 (reads only)
     volumes.py      mounted volumes, per-volume usage, the Data-volume mapping
+    container.py    the other volumes in a volume's APFS container (diskutil), swap usage
     access.py       Full Disk Access check, admin scan through osascript
-    unseen.py       free / not-scanned / system-volume sizes, and what explains "not scanned"
+    unseen.py       free / not-scanned sizes, and what explains "not scanned"
 packaging/
   app_entry.py      the .app's entry point: GUI, or scan-worker for admin scans
   diskmap.spec      PyInstaller spec
@@ -154,19 +155,32 @@ Qt.
 
 **Extra blocks and ignored items.**
 - `layout()` takes `extras`: blocks laid out beside the top folder's contents. The main window
-  passes Free Space, Not Scanned and macOS System, from `unseen.space()`, and the map only uses
-  them while showing the tree's root.
+  passes Free Space, Not Scanned and the other volumes in the scanned volume's APFS container,
+  from `unseen.space()`, and the map only uses them while showing the tree's root.
+- The other volumes come from `diskutil apfs list -plist` (`container.other_volumes`, 0.2 s,
+  reused for 10 s), which needs no administrator rights and also lists volumes that aren't
+  mounted, such as Recovery. On the startup disk they're the sealed system (`SYSTEM`), the VM
+  volume with the swap files (`SWAP`), Preboot, Recovery and Update (`VOLUME`). Without them the
+  map was about 23 GB short of the disk's size. If diskutil fails, only the system volume is
+  shown, measured with `getattrlist` as before.
 - `layout()` also takes an `Ignore`. In each folder, children it hides are summed into one
   `IGNORED` block, like the small-items block, so every folder still adds up to its real size.
 - An `Ignore` holds the hidden folders by `id()`. It's rebuilt (`MainWindow._apply_view`) whenever
   the tree or its `Dir` objects change: a new scan, Rescan This Folder, or a trash.
 
 **What Not Scanned is made of** (`unseen.explain`):
-- the folders with an `error`
-- the local snapshot count from `tmutil listlocalsnapshots`
+- the folders with an `error`, grouped by what they're for (`unseen.group_denied`, by path)
+- the local snapshots and when they were taken, from `tmutil listlocalsnapshots`'s names
 - purgeable space: `NSURLVolumeAvailableCapacityForImportantUsageKey` minus plain free space
+- deleted files that apps still have open (`unseen.open_deleted`): `lsof +L1` (link count 0),
+  keeping regular files on the volume's device, each inode once, totalled by app. Helpers count
+  as their app ("Google Chrome Helper (GPU)" is Google Chrome). It sees only the user's own
+  processes. `lsof +L1 MOUNT` doesn't work: with a path, `+L1` is ignored and every open file is
+  listed.
 
-None of these add up exactly to Not Scanned, and the panel says "can include" for that reason.
+Only the open deleted files are measured; the rest ("unmeasured") is in folders no app may read,
+in snapshots (their sizes need root), and in APFS's own records. The panel says "can include" for
+that reason.
 
 `MainWindow.open_path` loads the saved scan on the `JobRunner` if there is one, and otherwise
 scans. If the saved scan can't be read, it scans instead. A `QTimer` polls `Scanner.progress()`
@@ -364,6 +378,10 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   to dark mode, the hover card kept its light background while its text turned white. Use
   `themed.set_sheet()` for a style sheet that names palette colors: it sets the sheet again when
   the palette changes. `tests/test_dark_mode.py` switches the palette to check.
+- **After a resize, `MapView.ensure_layout()` returns the old layout for 60 ms.** A test that reads
+  the layout straight after showing the window can get one made at an earlier width. Wait until
+  `round(map.ensure_layout().w) == map.width()`. Tests that need a block of small items also need
+  the small files well under 16 px² each (`Style.min_side` squared), not just under.
 
 ## Testing
 

@@ -701,9 +701,8 @@ class _Painter:
             self.centred(r, fmt_count(b.index, "ignored item"), fmt_size(b.size))
 
     def extra(self, b: tm.Box) -> None:
-        fill = {tm.FREE: colours.FREE, tm.UNSEEN: colours.UNSEEN, tm.SYSTEM: colours.SYSTEM}
         r = QRectF(b.x, b.y, b.w, b.h)
-        self.p.fillRect(r, fill[b.kind])
+        self.p.fillRect(r, colours.extra_fill(b.kind))
         if b.w > 60 and b.h > 26:
             text = colours.TEXT if b.kind == tm.UNSEEN else colours.LIGHT_TEXT
             self.centred(r, b.name, fmt_size(b.size), text)

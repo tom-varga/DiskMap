@@ -14,7 +14,7 @@ from diskmap.gui.main_window import MainWindow
 from diskmap.gui.preferences import PreferencesDialog
 from diskmap.gui.unseen_dialog import UnseenDialog, summary_html
 from diskmap.layout import treemap as tm
-from diskmap.scan import access, unseen, volumes
+from diskmap.scan import access, container, unseen, volumes
 from diskmap.settings import Settings
 
 pytestmark = pytest.mark.gui
@@ -115,8 +115,13 @@ def test_cancelled_preferences_change_nothing(window: MainWindow):
 
 @pytest.fixture
 def whole_volume(monkeypatch):
+    others = (
+        container.OtherVolume("Macintosh HD", "System", 100_000),
+        container.OtherVolume("VM", "VM", 60_000),
+        container.OtherVolume("Preboot", "Preboot", 40_000),
+    )
     monkeypatch.setattr(
-        unseen, "space", lambda tree: unseen.Space(free=400_000, unseen=300_000, system=100_000)
+        unseen, "space", lambda tree: unseen.Space(free=400_000, unseen=300_000, others=others)
     )
 
 
@@ -132,7 +137,9 @@ def test_extra_blocks_beside_a_whole_volume(qtbot, whole_volume, sample: Path):
     assert kinds[tm.FREE].name == "Free Space" and kinds[tm.FREE].size == 400_000
     assert kinds[tm.UNSEEN].name == "Not Scanned"
     assert kinds[tm.SYSTEM].name == "macOS System"
-    assert root.size == w.tree.root.size + 800_000
+    assert kinds[tm.SWAP].name == "Swap" and kinds[tm.SWAP].size == 60_000
+    assert kinds[tm.VOLUME].name == "Preboot"
+    assert root.size == w.tree.root.size + 900_000
     assert w.act_unseen.isEnabled()
 
     unseen_item = items.item_for(kinds[tm.UNSEEN], w.tree)
@@ -208,8 +215,9 @@ def test_space_for_folders_and_volumes(sample: Path, monkeypatch):
     assert unseen.space(tree) is None  # a folder, not a whole volume
     assert unseen.explain(tree) is None
     monkeypatch.setattr(unseen, "scanned_volume", lambda real: fake_volume(10 * tree.root.size))
+    monkeypatch.setattr(container, "_diskutil", lambda: {"Containers": []})
     sp = unseen.space(tree)
-    assert sp is not None and sp.unseen == 9 * tree.root.size and sp.system == 0
+    assert sp is not None and sp.unseen == 9 * tree.root.size and sp.others == ()
 
 
 def test_local_snapshot_count(monkeypatch):
@@ -390,9 +398,7 @@ def test_freeing_snapshot_space_from_the_window(
         return unseen.Thinned(before=23, after=0, freed=5_000_000_000)
 
     monkeypatch.setattr(unseen, "thin_snapshots", fake_thin)
-    monkeypatch.setattr(
-        unseen, "space", lambda tree: unseen.Space(free=900_000, unseen=1_000, system=100_000)
-    )
+    monkeypatch.setattr(unseen, "space", lambda tree: unseen.Space(free=900_000, unseen=1_000))
     w.thin_snapshots()
     qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)
     assert "Remove the local Time Machine snapshots on sample?" in asked[0]

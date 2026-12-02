@@ -22,12 +22,24 @@ from PySide6.QtWidgets import (
 from ..scan import access, unseen
 from ..scan.unseen import Unseen
 from ..units import fmt_count, fmt_size
+from .items import snapshots_text
 
 
 def summary_html(u: Unseen, name: str) -> str:
     """Explain ``u`` in a few sentences and a list of causes."""
     causes = []
     privacy, owner = u.blocked, u.locked
+    if u.open_deleted:
+        apps = ", ".join(f"{html.escape(o.app)} ({fmt_size(o.size)})" for o in u.open_deleted[:5])
+        more = len(u.open_deleted) - 5
+        if more > 0:
+            apps += f" and {fmt_count(more, 'other app')}"
+        files = sum(o.files for o in u.open_deleted)
+        causes.append(
+            f"<b>{fmt_size(u.open_deleted_size)} in {fmt_count(files, 'deleted file')} that apps "
+            f"still have open.</b> The space comes back when they close them, at the latest when "
+            f"they quit: {apps}. Only your own apps are counted."
+        )
     if u.denied:
         parts = []
         if privacy:
@@ -36,11 +48,11 @@ def summary_html(u: Unseen, name: str) -> str:
             parts.append(f"{owner:,} readable only by their owner or an administrator")
         causes.append(
             f"<b>{fmt_count(len(u.denied), 'folder')} DiskMap couldn't read</b> "
-            f"({'; '.join(parts)}). They're listed below."
+            f"({'; '.join(parts)}). They're listed below, by what they're for."
         )
     if u.snapshots:
         causes.append(
-            f"<b>{fmt_count(u.snapshots, 'local Time Machine snapshot')}.</b> They keep earlier "
+            f"<b>{html.escape(snapshots_text(u))}.</b> They keep earlier "
             "versions of changed and deleted files. Their sizes can't be seen without "
             "administrator rights."
         )
@@ -50,10 +62,17 @@ def summary_html(u: Unseen, name: str) -> str:
             "space runs low: snapshots, caches, and files it can download again. Some of it may "
             "be inside folders the scan did see."
         )
-    causes.append(
-        "Space the file system uses for itself, and files macOS doesn't list in any folder, "
-        "such as parts of other users' data."
-    )
+    if u.open_deleted is not None:
+        causes.append(
+            f"<b>About {fmt_size(u.unmeasured)} that no app can measure:</b> what's inside those "
+            "folders and snapshots, deleted files that macOS's own processes have open, and "
+            "space the file system uses for itself."
+        )
+    else:
+        causes.append(
+            "Space the file system uses for itself, and files macOS doesn't list in any folder, "
+            "such as parts of other users' data."
+        )
     items = "".join(f"<li>{c}</li>" for c in causes)
     return (
         f"<p>The {html.escape(name)} volume uses <b>{fmt_size(u.volume.used)}</b>. This scan "
@@ -81,16 +100,22 @@ class UnseenDialog(QDialog):
         self.text.setTextFormat(Qt.TextFormat.RichText)
         self.folders = QTreeWidget()
         self.folders.setHeaderLabels(["Folder that couldn't be read", "Why"])
-        self.folders.setRootIsDecorated(False)
         self.folders.setUniformRowHeights(True)
         header = self.folders.header()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setStretchLastSection(False)
-        for path, err in u.denied:
-            item = QTreeWidgetItem([path, access.why_denied(err)])
-            item.setToolTip(0, path)
-            self.folders.addTopLevelItem(item)
+        for kind, folders in u.protected_groups():
+            group = QTreeWidgetItem([f"{kind} ({len(folders):,})", ""])
+            font = group.font(0)
+            font.setBold(True)
+            group.setFont(0, font)
+            for path, err in folders:
+                item = QTreeWidgetItem([path, access.why_denied(err)])
+                item.setToolTip(0, path)
+                group.addChild(item)
+            self.folders.addTopLevelItem(group)
+        self.folders.expandAll()
         self.folders.setVisible(bool(u.denied))
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)

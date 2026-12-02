@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...layout import treemap as tm
-from ...scan import unseen, volumes
+from ...scan import container, unseen, volumes
 from ...units import fmt_count, fmt_size
 from ..items import (
     Card,
@@ -32,6 +32,13 @@ class Space(WindowBase):
 
     def _describe(self, item: Item) -> Card:
         """Make ``item``'s hover card: with its change when comparing, or why, for Not Scanned."""
+        if item.kind == tm.SWAP:
+            card = describe(item)
+            usage = container.swap_usage()
+            if usage is None or not usage.total:
+                return card
+            used = f"{fmt_size(usage.used)} of {fmt_size(usage.total)} in swap files"
+            return dataclasses.replace(card, rows=[*card.rows, ("In use", used)])
         if item.kind != tm.UNSEEN or self.tree is None:
             card = describe(item)
             change = self._change_text(item)

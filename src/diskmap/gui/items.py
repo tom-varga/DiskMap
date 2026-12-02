@@ -48,7 +48,7 @@ class Item:
 
     @property
     def is_extra(self) -> bool:
-        """Return True for free space, space not scanned, or the system volume."""
+        """Return True for free space, space not scanned, or another volume."""
         return self.kind in tm.EXTRAS
 
     def key(self) -> tuple[int, int, int]:
@@ -106,7 +106,29 @@ EXPLAIN = {
     tm.FREE: "Space the volume has free for new files.",
     tm.UNSEEN: "Space the volume uses that this scan couldn't see. Double-click for why.",
     tm.SYSTEM: "The sealed, read-only macOS system volume. It's the same on every Mac.",
+    tm.SWAP: (
+        "Swap: memory macOS has moved to disk because apps wanted more than this Mac has. "
+        "It grows while memory-hungry apps run and shrinks after they quit; restarting clears it."
+    ),
+    tm.VOLUME: "Another volume that shares this disk's space.",
 }
+
+#: What the volumes with an APFS role are, by the name they're shown with.
+EXPLAIN_VOLUME = {
+    "Preboot": (
+        "Files the Mac needs to start up, for each copy of macOS installed, and the parts of "
+        "macOS that security updates replace. macOS manages it."
+    ),
+    "Recovery": "macOS Recovery, which repairs or reinstalls macOS. macOS manages it.",
+    "macOS Update": "Space a macOS update uses while it's being installed.",
+}
+
+
+def explanation(item: Item) -> str:
+    """Return what the extra block ``item`` is, in a sentence or two."""
+    if item.kind == tm.VOLUME:
+        return EXPLAIN_VOLUME.get(item.name, EXPLAIN[tm.VOLUME])
+    return EXPLAIN[item.kind]
 
 
 def title(item: Item) -> str:
@@ -121,7 +143,7 @@ def title(item: Item) -> str:
 def status_text(item: Item) -> str:
     """Return one line for the status bar."""
     if item.is_extra:
-        return f"{item.name}  ·  {fmt_size(item.size)}  ·  {EXPLAIN[item.kind]}"
+        return f"{item.name}  ·  {fmt_size(item.size)}  ·  {explanation(item)}"
     if not item.is_single:
         return f"{title(item)} in {item.path}  ·  {fmt_size(item.size)}"
     if item.copies:
@@ -156,7 +178,7 @@ class Card:
 def describe(item: Item) -> Card:
     """Return the hover card for ``item``: name, size, contents, modified date and full path."""
     if item.is_extra:
-        return Card(item.name, [("Size", fmt_size(item.size))], EXPLAIN[item.kind])
+        return Card(item.name, [("Size", fmt_size(item.size))], explanation(item))
     rows = [("Size", fmt_size(item.size))]
     if item.copies:
         others = fmt_count(item.copies, "other copy", "other copies")
@@ -171,6 +193,41 @@ def describe(item: Item) -> Card:
         rows.append(("Modified", _when(item.mtime)))
     rows.append(("Full Path" if item.is_single else "In", item.path))
     return Card(title(item), rows)
+
+
+def group_names(u: Unseen, most: int = 3) -> str:
+    """Return what the unreadable folders are for, such as "Spotlight's index, System caches"."""
+    names = [name for name, _ in u.protected_groups()]
+    if len(names) > most:
+        return ", ".join(names[:most]) + f" and {len(names) - most} more"
+    return ", ".join(names)
+
+
+def _taken(t: float) -> str:
+    when = time.localtime(t)
+    if when[:3] == time.localtime()[:3]:
+        return time.strftime("today at %H:%M", when)
+    return time.strftime("%-d %b %H:%M", when)
+
+
+def snapshots_text(u: Unseen) -> str:
+    """Return how many local snapshots there are, and when they were taken."""
+    text = fmt_count(u.snapshots or 0, "local Time Machine snapshot")
+    times = u.snapshot_times
+    if len(times) == 1:
+        return f"{text}, taken {_taken(times[0])}"
+    if times:
+        return f"{text}, taken {_taken(times[0])} to {_taken(times[-1])}"
+    return text
+
+
+def open_deleted_text(u: Unseen, most: int = 2) -> str:
+    """Return how much deleted files that apps still have open take, and which apps."""
+    found = u.open_deleted or ()
+    files = sum(o.files for o in found)
+    apps = [o.app for o in found[:most]]
+    who = " and ".join(apps) if len(found) <= most else ", ".join(apps) + " and others"
+    return f"{fmt_size(u.open_deleted_size)} in {fmt_count(files, 'file')}, held by {who}"
 
 
 def describe_unseen(item: Item, u: Unseen, name: str) -> Card:
@@ -194,12 +251,13 @@ def describe_unseen(item: Item, u: Unseen, name: str) -> Card:
                 f"{u.locked:,} readable only by an administrator"
             )
         rows.append(("Unreadable", f"{fmt_count(len(u.denied), 'folder')}, {how}"))
+        rows.append(("Such as", group_names(u)))
         if u.locked:
             notes.append(
                 "Scan Locked Folders as Administrator reads the ones an administrator can."
             )
     if u.snapshots:
-        rows.append(("Snapshots", fmt_count(u.snapshots, "local Time Machine snapshot")))
+        rows.append(("Snapshots", snapshots_text(u)))
         notes.append(
             "Snapshots keep earlier versions of changed and deleted files, usually for a day."
         )
@@ -209,7 +267,17 @@ def describe_unseen(item: Item, u: Unseen, name: str) -> Card:
             "Purgeable space is what macOS frees on its own when space runs low. Some of it may be "
             "in folders the scan did see."
         )
-    notes.append("The file system also uses some space for itself.")
+    if u.open_deleted:
+        rows.append(("Deleted, open", open_deleted_text(u)))
+        notes.append("Deleted files that apps still have open take space until those apps quit.")
+    if u.open_deleted is not None:
+        rows.append(("Unmeasured", f"about {fmt_size(u.unmeasured)}"))
+        notes.append(
+            "Unmeasured space is in the unreadable folders, the snapshots and the file system's "
+            "own records. No app can measure it."
+        )
+    else:
+        notes.append("The file system also uses some space for itself.")
     if u.denied and u.snapshots:
         notes.append("Double-click for the list of folders, or to free the snapshots' space.")
     elif u.snapshots:

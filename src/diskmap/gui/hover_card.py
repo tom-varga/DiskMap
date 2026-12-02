@@ -60,8 +60,8 @@ def folder_icon(group: int, size: int = ICON) -> QPixmap:
 
 @cache
 def swatch(kind: int, size: int = ICON) -> QPixmap:
-    """Draw a square in the color of an extra block (free space, not scanned, system)."""
-    fill = {tm.FREE: colours.FREE, tm.UNSEEN: colours.UNSEEN, tm.SYSTEM: colours.SYSTEM}[kind]
+    """Draw a square in the color of an extra block (free space, not scanned, a volume)."""
+    fill = colours.extra_fill(kind)
     pm, p = _pixmap(size)
     p.setPen(QColor(0, 0, 0, 60))
     p.setBrush(fill)

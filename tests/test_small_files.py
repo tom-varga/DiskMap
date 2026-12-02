@@ -23,8 +23,8 @@ MB = 1_000_000
 
 @pytest.fixture
 def tree(sample: Path) -> Tree:
-    write(sample / "huge" / "a.bin", 70 * MB)
-    write(sample / "huge" / "b.bin", 50 * MB)
+    write(sample / "huge" / "a.bin", 200 * MB)
+    write(sample / "huge" / "b.bin", 150 * MB)
     for i in range(6):
         write(sample / f"note{i}.md", 2000 + i * 100)
     return walker.Scanner(str(sample)).run()
@@ -45,10 +45,12 @@ def test_layout_of_just_the_small_items(tree: Tree):
 def window(qtbot, tree: Tree, sample: Path) -> MainWindow:
     w = MainWindow()
     qtbot.addWidget(w)
-    w.resize(1000, 450)  # small enough that the notes are merged into a block of small items
+    w.resize(1000, 450)  # the notes, under 6 px² each, merge into a block of small items
     w.show()
     w.open_path(str(sample))
     qtbot.waitUntil(lambda: not w.runner.is_running(), timeout=10_000)
+    # After a resize the map keeps its old layout for 60 ms: wait for the one at this size.
+    qtbot.waitUntil(lambda: round(w.map.ensure_layout().w) == w.map.width(), timeout=2_000)
     return w
 
 

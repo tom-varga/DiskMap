@@ -73,6 +73,9 @@ log = logging.getLogger("diskmap.gui")
 
 __all__ = ["WAITING_FOR_PASSWORD", "MainWindow"]
 
+#: The block kind for another volume in the container, by its APFS role.
+_VOLUME_KINDS = {"System": tm.SYSTEM, "VM": tm.SWAP}
+
 
 class MainWindow(
     Scanning,
@@ -531,7 +534,10 @@ class MainWindow(
             extras = [
                 tm.Extra(tm.FREE, "Free Space", sp.free),
                 tm.Extra(tm.UNSEEN, "Not Scanned", sp.unseen),
-                tm.Extra(tm.SYSTEM, "macOS System", sp.system),
+                *(
+                    tm.Extra(_VOLUME_KINDS.get(o.role, tm.VOLUME), o.name, o.size)
+                    for o in sp.others
+                ),
             ]
         self.map.set_view(hidden, extras)
         self._update_actions()

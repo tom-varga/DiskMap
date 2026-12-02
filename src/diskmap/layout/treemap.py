@@ -33,7 +33,11 @@ IGNORED = 3
 FREE = 4
 UNSEEN = 5
 SYSTEM = 6
-EXTRAS = (FREE, UNSEEN, SYSTEM)
+#: Another volume sharing the scanned one's space, such as Preboot or Recovery.
+VOLUME = 7
+#: The VM volume, which holds swap files.
+SWAP = 8
+EXTRAS = (FREE, UNSEEN, SYSTEM, VOLUME, SWAP)
 
 
 @dataclass(frozen=True)

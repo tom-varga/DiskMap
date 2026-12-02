@@ -7,6 +7,8 @@ from functools import cache
 
 from PySide6.QtGui import QColor
 
+from ..layout import treemap as tm
+
 # Hues in degrees, handed out to top-level folders largest first: green, teal, blue, purple,
 # violet, orange, then the in-betweens.
 HUES = (122, 172, 208, 262, 292, 28, 48, 340, 150, 190, 232, 4)
@@ -17,10 +19,27 @@ FREE = QColor("#141414")
 UNSEEN = QColor("#9a9a9a")
 #: The sealed macOS system volume.
 SYSTEM = QColor("#4f5763")
+#: Other volumes sharing the disk's space, such as Preboot and Recovery.
+VOLUME = QColor("#68717e")
+#: Swap files, on the VM volume.
+SWAP = QColor("#76596d")
 #: Items on the ignore list.
 IGNORED = QColor("#d4d4d4")
 IGNORED_HATCH = QColor("#a8a8a8")
 LIGHT_TEXT = QColor("#f2f2f7")
+
+
+def extra_fill(kind: int) -> QColor:
+    """Return the color of an extra block: free space, not scanned, or another volume."""
+    return {
+        tm.FREE: FREE,
+        tm.UNSEEN: UNSEEN,
+        tm.SYSTEM: SYSTEM,
+        tm.VOLUME: VOLUME,
+        tm.SWAP: SWAP,
+    }[kind]
+
+
 TEXT = QColor("#1c1c1e")
 MUTED_TEXT = QColor("#48484a")
 

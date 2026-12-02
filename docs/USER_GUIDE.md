@@ -104,8 +104,12 @@ When the map shows a whole disk, it has extra blocks beside the disk's contents:
 | Block | What it is |
 |---|---|
 | **Free Space** (black) | Space the disk has free. |
-| **Not Scanned** (grey) | Space the disk says is in use but the scan couldn't see. Point at it for the likely causes: unreadable folders, Time Machine snapshots and purgeable space. Double-click it for the list of folders (see [Seeing everything](#seeing-everything)). |
-| **macOS System** (slate) | The startup disk's sealed system volume, which holds macOS itself. Shown for the startup disk only. |
+| **Not Scanned** (grey) | Space the disk says is in use but the scan couldn't see. Point at it for what it's made of: deleted files that apps still have open, unreadable folders, Time Machine snapshots and purgeable space. Double-click it for more (see [Seeing everything](#seeing-everything)). |
+| **macOS System** (slate) | The startup disk's sealed system volume, which holds macOS itself. |
+| **Swap** (plum) | Memory macOS has moved to disk because apps wanted more than the Mac has. Point at it to see how much is in use. It shrinks after memory-hungry apps quit, and restarting the Mac clears it. |
+| **Preboot**, **Recovery** (grey slate) | What the Mac needs to start up, and macOS Recovery. macOS manages them. Any other volume sharing the disk's space appears with its own name. |
+
+Together these blocks add up to the whole disk, as Disk Utility shows it.
 
 The **status bar** at the bottom says when the scan was made, how many files it found, how much
 wasn't seen, and how many folders couldn't be read.
@@ -333,12 +337,16 @@ opens those.
 
 **The Not Scanned panel.** Double-click **Not Scanned**, or choose **View ▸ What Wasn't Scanned…**,
 to see:
-- every folder that couldn't be read, and why
-- how many local Time Machine snapshots the disk has
+- deleted files that apps still have open, and which apps hold them. Their space comes back when
+  those apps quit. Only your own apps are counted.
+- every folder that couldn't be read, and why, grouped by what they're for (Apple Intelligence
+  models, Spotlight's index, apps' private caches, macOS's own databases)
+- the local Time Machine snapshots, and when they were taken
 - how much space macOS could free on its own ("purgeable" space, from snapshots and caches)
+- how much no app can measure
 
-Some space always stays unseen, even as an administrator. Snapshots, purgeable space and the space
-the file system uses for itself aren't files, so no scan can list them.
+Some space always stays unseen, even as an administrator. Folders macOS keeps from every app,
+snapshots and the space the file system uses for itself can't be listed or measured.
 
 ### Freeing space macOS holds
 
