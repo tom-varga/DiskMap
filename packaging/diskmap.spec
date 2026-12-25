@@ -52,11 +52,12 @@ a = Analysis(
 
 # PySide6's hooks bring every Qt plugin. These parts aren't used, and Qt's virtual keyboard mustn't
 # ship: it's under the GPL, not the LGPL like the rest. Quick and Qml are only there for it.
-UNUSED = ("virtualkeyboard", "qtquick", "qtqml", "qtpdf", "libqpdf")
+# direct_url.json records the folder the app was built in, which includes the builder's user name.
+UNUSED = ("virtualkeyboard", "qtquick", "qtqml", "qtpdf", "libqpdf", "direct_url.json")
 
 
 def used(entries):
-    """Leave out the files of the Qt parts that aren't used."""
+    """Leave out the files that aren't used."""
     return [e for e in entries if not any(part in e[0].lower() for part in UNUSED)]
 
 
