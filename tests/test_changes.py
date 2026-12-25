@@ -178,6 +178,8 @@ def test_comparison_follows_changes(qtbot, window: MainWindow, sample: Path, mon
     assert "fresh" not in {e.path.rsplit("/", 1)[-1] for e in window.comparison.entries}
     other = sample.parent / "other"
     write(other / "x.bin", 1000)
+    # Nothing opens while the change is still being saved, which takes longer on a slow Mac.
+    qtbot.waitUntil(lambda: not window.runner.is_running(), timeout=10_000)
     window.open_path(str(other))  # another folder: comparing stops
     qtbot.waitUntil(lambda: not window.runner.is_running(), timeout=10_000)
     assert window.comparison is None and window.map.changes is None
