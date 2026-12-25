@@ -14,8 +14,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 from . import store
 from .tree import Dir, Tree
@@ -80,6 +81,43 @@ class AdminScanCancelled(AdminScanError):
     """The password prompt was cancelled."""
 
 
+@contextlib.contextmanager
+def acting_as(owner: tuple[int, int] | None) -> Iterator[None]:
+    """Give up root's rights for a while, for those of ``owner`` (user and group ids).
+
+    The admin scan's worker opens its files this way. They're in a folder the user can change, so
+    another of the user's programs could put a link there: root would follow it and overwrite a
+    file the user can't touch. With the user's own rights, the link leads nowhere new.
+
+    The rights belong to the whole process, so no scan may be running meanwhile. Without root's
+    rights, or without an owner, this does nothing.
+    """
+    if owner is None or not is_root():
+        yield
+        return
+    uid, gid = owner
+    groups, old_gid = os.getgroups(), os.getegid()
+    os.setgroups([gid])
+    os.setegid(gid)
+    os.seteuid(uid)
+    try:
+        yield
+    finally:
+        os.seteuid(0)
+        os.setegid(old_gid)
+        os.setgroups(groups)
+
+
+def create_private(path: Path) -> BinaryIO:
+    """Create the file ``path``, readable only by its owner, and open it for writing.
+
+    Raises:
+        OSError: if anything is there already, even a link.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    return os.fdopen(os.open(path, flags, 0o600), "wb", buffering=0)
+
+
 def _worker_base() -> list[str]:
     """Return the command that runs this app's CLI, from the packaged app or this checkout."""
     if getattr(sys, "frozen", False):
@@ -89,7 +127,8 @@ def _worker_base() -> list[str]:
 
 
 def _worker_options(threads: int, progress: str | None, stop: str | None) -> list[str]:
-    options = ["--threads", str(threads)]
+    # Whose files the worker's output is: it creates them with this user's rights, not root's.
+    options = ["--threads", str(threads), "--owner", f"{os.getuid()}:{os.getgid()}"]
     if progress:
         options += ["--progress", progress]
     if stop:

@@ -3,6 +3,17 @@
 UV := uv run
 APP_NAME := DiskMap
 SIGN_ID := DiskMap Local Signing
+# The kind of Mac to build for: arm64 (Apple chips) or x86_64 (Intel). An Intel build works on an
+# Apple chip too, with Rosetta: it uses an Intel Python, in an environment of its own.
+ARCH ?= $(shell uname -m)
+ifeq ($(ARCH),$(shell uname -m))
+BUILD := uv run --group build
+DIST := dist
+else
+BUILD := UV_PROJECT_ENVIRONMENT=.venv-$(ARCH) uv run --python cpython-3.14-macos-$(ARCH) --group build
+DIST := dist/$(ARCH)
+endif
+DMG := dist/$(APP_NAME)-$(if $(filter arm64,$(ARCH)),Apple-Silicon,Intel).dmg
 # Made by `make cert`: a keychain holding only the signing key, and its generated password.
 SIGN_DIR := $(HOME)/Library/Application Support/DiskMap/Signing
 SIGN_KEYCHAIN := $(SIGN_DIR)/signing.keychain-db
@@ -24,6 +35,7 @@ help:
 	@echo "  make cert        - create the local code-signing identity (once per Mac)"
 	@echo "  make app         - build the standalone macOS app (dist/DiskMap.app)"
 	@echo "  make dmg         - package the app as a drag-to-install .dmg"
+	@echo "                     (add ARCH=x86_64 to app or dmg for Intel Macs)"
 	@echo "  make clean       - remove caches and build artifacts"
 
 install:  ## Sync the venv with pyproject (including dev tools)
@@ -55,26 +67,26 @@ cert:  ## Create the self-signed code-signing identity that keeps Full Disk Acce
 	packaging/make_cert.sh
 
 app:  ## Build the standalone macOS app (dist/DiskMap.app), signed with $(SIGN_ID) if it exists
-	uv run --group build pyinstaller packaging/diskmap.spec --noconfirm --clean
+	$(BUILD) pyinstaller packaging/diskmap.spec --noconfirm --clean --distpath "$(DIST)" --workpath "build/$(ARCH)"
 	@if [ -f "$(SIGN_KEYCHAIN)" ]; then \
 		security unlock-keychain -p "$$(cat "$(SIGN_DIR)/keychain-password")" "$(SIGN_KEYCHAIN)" && \
-		codesign --force --deep --keychain "$(SIGN_KEYCHAIN)" --sign "$(SIGN_ID)" "dist/$(APP_NAME).app" && \
+		codesign --force --deep --keychain "$(SIGN_KEYCHAIN)" --sign "$(SIGN_ID)" "$(DIST)/$(APP_NAME).app" && \
 		echo "\nSigned with \"$(SIGN_ID)\": Full Disk Access survives rebuilds."; \
 	else \
 		echo "\nSigned ad hoc. Run 'make cert' once so Full Disk Access survives rebuilds."; \
 	fi
 
-dmg: app  ## Package the app as a drag-to-install .dmg (dist/DiskMap.dmg)
-	rm -rf "dist/.dmg-staging" "dist/$(APP_NAME).dmg"
-	mkdir -p "dist/.dmg-staging"
-	cp -R "dist/$(APP_NAME).app" "dist/.dmg-staging/"
-	ln -s /Applications "dist/.dmg-staging/Applications"
+dmg: app  ## Package the app as a drag-to-install .dmg (dist/DiskMap-*.dmg)
+	rm -rf "$(DIST)/.dmg-staging" "$(DMG)"
+	mkdir -p "$(DIST)/.dmg-staging"
+	cp -R "$(DIST)/$(APP_NAME).app" "$(DIST)/.dmg-staging/"
+	ln -s /Applications "$(DIST)/.dmg-staging/Applications"
 	@# diskutil replaces `hdiutil create -srcfolder`, which macOS 27 calls deprecated. ULFO
 	@# (LZFSE) is smaller than the old UDZO and opens on macOS 10.11 or later.
 	diskutil image create from --format ULFO --volumeName "$(APP_NAME)" \
-		"dist/.dmg-staging" "dist/$(APP_NAME).dmg"
-	rm -rf "dist/.dmg-staging"
-	@echo "\nCreated dist/$(APP_NAME).dmg"
+		"$(DIST)/.dmg-staging" "$(DMG)"
+	rm -rf "$(DIST)/.dmg-staging"
+	@echo "\nCreated $(DMG)"
 
 clean:  ## Remove caches and build artifacts
 	rm -rf .pytest_cache .ruff_cache .mypy_cache dist build

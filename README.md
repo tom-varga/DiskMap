@@ -19,9 +19,17 @@ space it couldn't see.
 👋 **[About and installing](docs/ABOUT.md)** · 📖 **[User Guide](docs/USER_GUIDE.md)** ·
 🛠 [Developer Guide](docs/DEVELOPER_GUIDE.md) · 📐 [Plan](docs/PLAN.md)
 
-## Requirements
+## Install
 
-- macOS 14.4 or later, on Apple Silicon
+Download the `.dmg` for your Mac from the
+[Releases page](https://github.com/tom-varga/DiskMap/releases): **Apple-Silicon** for an Apple chip
+(M1 or later), **Intel** for an Intel Mac. Both need macOS 14.4 or later. The app isn't notarized by
+Apple, so the first launch takes one extra step: see
+[About and installing](docs/ABOUT.md#installing).
+
+## Run from source
+
+- macOS 14.4 or later, on an Apple chip or Intel
 - Python 3.14 and [uv](https://docs.astral.sh/uv/)
 
 ## Setup and use
@@ -48,6 +56,11 @@ diskmap access                    # does this process have Full Disk Access?
 make help    # all targets
 make ci      # lint + format check + mypy + tests
 make app     # build dist/DiskMap.app
-make dmg     # package it as dist/DiskMap.dmg
+make dmg     # package it as a .dmg in dist/ (ARCH=x86_64 for Intel Macs)
 make cert    # once per Mac: the signing identity that keeps Full Disk Access across rebuilds
 ```
+
+## License
+
+[MIT](LICENSE). The app includes Qt and PySide6, under the LGPL, and other open-source software:
+see [the licenses](packaging/licenses/README.md).

@@ -5,11 +5,19 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple chips, then Intel on an older macOS.
+        os: [macos-latest, macos-15-intel]
     # macOS, not Ubuntu: the scanner calls getattrlistbulk(), a macOS-only
     # system call, and the mount-boundary test attaches a disk image with hdiutil.
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:

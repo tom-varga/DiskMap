@@ -119,8 +119,7 @@ class _Job(QRunnable):
 class JobRunner(QObject):
     """Single-slot background job runner.
 
-    Same signal contract as MediaRater's runner. One job at a time keeps two
-    scans from racing each other to replace the map.
+    One job at a time keeps two scans from racing each other to replace the map.
     """
 
     started = Signal(str, str)

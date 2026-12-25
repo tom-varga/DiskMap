@@ -37,7 +37,7 @@ src/diskmap/
     progress.py     ProgressPage: a running scan's counts, folder and Stop button
     unseen_dialog.py  the Not Scanned panel
     preferences.py  the Settings window (ignore list)
-    help_viewer.py  Help ▸ DiskMap Help: USER_GUIDE.md with working heading anchors (from MediaRater)
+    help_viewer.py  Help ▸ DiskMap Help: USER_GUIDE.md with working heading anchors
     map_view.py     MapView: lays out and paints the map; hover, selection, tooltips, clicks
     items.py        Item: what a block stands for; describe() gives its hover card, status text
     hover_card.py   HoverCard: the card beside the mouse, with folder and file icons
@@ -48,7 +48,7 @@ src/diskmap/
     slices.py       Sliced: runs long work a slice at a time on the GUI thread
     quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
     colours.py      one hue per top-level folder, shaded by depth; one color per kind of file
-    jobs.py         JobRunner (single-slot, from MediaRater)
+    jobs.py         JobRunner (single-slot)
   scan/             pure Python, no Qt
     bulk.py         getattrlistbulk() through ctypes: one call reads many entries
     fallback.py     os.scandir + lstat, for volumes without bulk attributes
@@ -240,6 +240,12 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   nothing asks. Otherwise the bundle stays signed ad hoc.
 - **The spec bundles `docs/USER_GUIDE.md`.** In the app it's found at `sys._MEIPASS/docs`, a link
   to `Contents/Resources/docs`.
+- **`make app ARCH=x86_64`** and **`make dmg ARCH=x86_64`** build for Intel Macs, on an Apple chip
+  too, using an Intel Python under Rosetta in `.venv-x86_64`. CI runs the tests on both kinds.
+- **Intel needs `statfs$INODE64`.** The plain `statfs` and `getfsstat` fill in an older structure
+  there, so every volume came back with no name and no size.
+- **Licenses:** `packaging/licenses` goes into the app. The spec leaves out Qt's virtual keyboard,
+  which PyInstaller adds by itself, because it's under the GPL rather than the LGPL.
 - **`make dmg`** stages the app with an `/Applications` link and runs `diskutil image create from`
   (ULFO). macOS 27 calls `hdiutil create -srcfolder` deprecated; the replacement makes an APFS
   image, 39 MB rather than UDZO's 46 MB.
@@ -271,7 +277,7 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 - **`marshal.load` on a `ZstdFile` makes many small reads,** which made loading 3× slower than
   `marshal.loads` on a block. Chunks are therefore length-prefixed and read whole.
 - **APFS clones share blocks, but every copy reports its full allocated size,** so totals ran
-  133 GB over on Extreme Pro, as `du` does.
+  133 GB over on one external drive, as `du` does.
   - **Asking for clone IDs:** `bulk.py` requests `ATTR_CMNEXT_CLONEID` and
     `ATTR_CMNEXT_CLONE_REFCNT` in the fork-attribute slot, with `FSOPT_ATTR_CMN_EXTENDED`. They're
     packed after the file attributes. A share count above 1 marks a clone.
@@ -450,7 +456,9 @@ See "Seeing everything" in `docs/PLAN.md`.
   - `stop`: the app can't stop a root process itself, so Stop creates this file. The worker
     checks for it before it starts (Stop pressed during the password prompt) and every quarter
     second after.
-  Everything the worker writes is made readable (0644), whatever root's umask.
+  Root mustn't write by name in that folder: the user's other programs could put a link there, and
+  root would follow it. So the worker takes on the user's rights (`access.acting_as`, from
+  `--owner`) to create each file, refuses one that exists, then writes to the open file.
 - **`make cert`** creates the "DiskMap Local Signing" identity. It uses `/usr/bin/openssl`
   (LibreSSL), because `security import` rejects PKCS#12 files from OpenSSL 3.
 - **Signing from the login keychain asks for its password once per library,** about 100 times

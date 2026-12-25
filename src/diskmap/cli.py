@@ -11,6 +11,7 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
+from typing import BinaryIO
 
 import click
 
@@ -29,8 +30,11 @@ THREADS = click.option(
 
 @click.group()
 @click.version_option(version=__version__, prog_name="diskmap")
-def main() -> None:
+@click.pass_context
+def main(ctx: click.Context) -> None:
     """See where disk space goes."""
+    if ctx.invoked_subcommand != "scan-worker":  # root's own folder is of no use
+        store.make_private()
 
 
 @main.command()
@@ -299,6 +303,7 @@ def access_cmd(open_settings: bool) -> None:
 @click.option(
     "--stop", type=click.Path(dir_okay=False, path_type=Path), help="Stop if this exists."
 )
+@click.option("--owner", help="UID:GID to create the files as, when running as root.")
 @THREADS
 def scan_worker(
     real_root: str | None,
@@ -307,6 +312,7 @@ def scan_worker(
     folders: Path | None,
     progress: Path | None,
     stop: Path | None,
+    owner: str | None,
     threads: int,
 ) -> None:
     """Scan REAL_ROOT and save the result to OUT. Run as root by admin scans.
@@ -316,13 +322,26 @@ def scan_worker(
 
     Every quarter second it writes its progress so far to PROGRESS, and stops if STOP exists.
     """
+    user: tuple[int, int] | None = None
+    if owner is not None:
+        uid, _, gid = owner.partition(":")
+        user = int(uid), int(gid)
+    elif access.is_root():
+        raise click.UsageError("As root, --owner is needed.")
     if folders is not None:
-        listed = json.loads(folders.read_text())
+        with access.acting_as(user):
+            listed = json.loads(folders.read_text())
         jobs = [(real, shown, out / f"{i}{store.SUFFIX}") for i, (real, shown) in enumerate(listed)]
     elif real_root is not None and display_root is not None:
         jobs = [(real_root, display_root, out)]
     else:
         raise click.UsageError("Give REAL_ROOT and --display-root, or --folders.")
+
+    report_to: BinaryIO | None = None
+    if progress is not None:
+        with access.acting_as(user):
+            report_to = access.create_private(progress)
+    longest = 0
 
     lock = threading.Lock()
     scanner: walker.Scanner | None = None
@@ -333,7 +352,8 @@ def scan_worker(
         return stop is not None and stop.exists()
 
     def report() -> None:
-        if progress is None:
+        nonlocal longest
+        if report_to is None:
             return
         with lock:
             p = scanner.progress() if scanner is not None else done
@@ -341,7 +361,10 @@ def scan_worker(
                 p = walker.Progress(
                     done.files + p.files, done.dirs + p.dirs, done.bytes + p.bytes, p.current
                 )
-        _write_readable(progress, json.dumps(dataclasses.asdict(p)).encode())
+        # Written over the last report in one go, with spaces to cover a longer one.
+        data = json.dumps(dataclasses.asdict(p)).encode()
+        longest = max(longest, len(data))
+        os.pwrite(report_to.fileno(), data.ljust(longest), 0)
 
     def watch() -> None:
         while not finished.wait(0.25):
@@ -360,8 +383,11 @@ def scan_worker(
                 if stopped():
                     scanner.cancel()  # Stop was pressed while macOS was still asking for the password
             tree = scanner.run()
-            store.save(tree, path)
-            path.chmod(0o644)
+            # No scan is running now, so root's rights can be put aside to create the file.
+            with access.acting_as(user):
+                result = access.create_private(path)
+            with result:
+                store.write(tree, result)
             with lock:
                 p = scanner.progress()
                 done = walker.Progress(
@@ -374,12 +400,5 @@ def scan_worker(
         finished.set()
         watcher.join()
     report()
-
-
-def _write_readable(path: Path, data: bytes) -> None:
-    # Written by root inside the user's private temporary folder: replace it whole, and make sure
-    # the user can read it whatever root's umask is.
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data)
-    tmp.chmod(0o644)
-    tmp.replace(path)
+    if report_to is not None:
+        report_to.close()

@@ -4,6 +4,9 @@ name = "diskmap"
 # recent `git tag -a vX.Y.Z` is the one source of truth for `diskmap --version`.
 dynamic = ["version"]
 description = "See where disk space goes, as a zoomable map of nested blocks"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
     "click>=8.1.7",

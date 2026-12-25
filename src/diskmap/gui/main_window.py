@@ -574,8 +574,10 @@ class MainWindow(
             self,
             "About DiskMap",
             f"<b>DiskMap</b> {APP_VERSION}<br><br>See where disk space goes, as a zoomable map "
-            "of nested blocks.<br><br>DiskMap never changes your files. Its only change is "
-            "Move to Trash, after asking.",
+            "of nested blocks.<br><br>DiskMap never changes your files on its own: "
+            "it asks before moving anything to the Trash, removing local snapshots or replacing "
+            "copies with clones.<br><br>Free software under the MIT license. It uses Qt and "
+            "PySide6 under the LGPL; the licenses are in the app's Resources/licenses folder.",
         )
 
     def _show_item(self, item: Item | None) -> None:

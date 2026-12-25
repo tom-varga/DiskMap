@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import platform
 import struct
 from dataclasses import dataclass
 
@@ -27,7 +28,7 @@ _MAXPATHLEN = 1024
 
 
 class _StatFS(ctypes.Structure):
-    # struct statfs with 64-bit inodes, the only layout on Apple Silicon.
+    # struct statfs with 64-bit inodes, the only layout on Apple Silicon (see _INODE64).
     _fields_ = [
         ("f_bsize", ctypes.c_uint32),
         ("f_iosize", ctypes.c_int32),
@@ -49,9 +50,11 @@ class _StatFS(ctypes.Structure):
     ]
 
 
-_statfs = _libc.statfs
+# On Intel, the plain names are kept for old programs and fill in an older, smaller structure.
+_INODE64 = "$INODE64" if platform.machine() == "x86_64" else ""
+_statfs = _libc["statfs" + _INODE64]
 _statfs.argtypes = [ctypes.c_char_p, ctypes.POINTER(_StatFS)]
-_getfsstat = _libc.getfsstat
+_getfsstat = _libc["getfsstat" + _INODE64]
 _getfsstat.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
 
 

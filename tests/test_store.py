@@ -91,3 +91,13 @@ def test_header_totals_follow_changes(sample: Path):
     tree.remove_dir(docs)
     path = store.save(tree)
     assert store.read_header(path).size == tree.root.size
+
+
+def test_the_support_folder_is_private(tmp_path, monkeypatch):
+    monkeypatch.delenv("DISKMAP_SUPPORT_DIR")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    folder = store.support_dir()
+    folder.mkdir(parents=True)
+    folder.chmod(0o755)  # as earlier versions made it
+    store.make_private()
+    assert folder.is_relative_to(tmp_path) and folder.stat().st_mode & 0o777 == 0o700

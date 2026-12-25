@@ -8,3 +8,6 @@ build/
 dist/
 
 .env
+
+# The Intel build's environment (see `make app ARCH=x86_64`)
+.venv-x86_64/

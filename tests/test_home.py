@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QLabel, QMessageBox
 
 from diskmap.gui import home as home_mod
 from diskmap.gui.home import HomePage
@@ -204,3 +204,10 @@ def test_when():
     assert home_mod.when(now).startswith("Today ")
     assert home_mod.when(now - 86400).startswith("Yesterday ")
     assert home_mod.when(0) == time.strftime("%-d %b %Y", time.localtime(0))
+
+
+@pytest.mark.gui
+def test_a_disk_name_is_not_read_as_html(qtbot):
+    tile = home_mod.LocationTile("/Volumes/x", "<img src='/x.png'>", "", None, "")
+    qtbot.addWidget(tile)
+    assert any("&lt;img" in label.text() for label in tile.findChildren(QLabel))

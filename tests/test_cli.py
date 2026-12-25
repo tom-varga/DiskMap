@@ -66,7 +66,7 @@ def test_top_folders(sample: Path):
 def test_scan_worker_writes_a_readable_result(sample: Path, tmp_path: Path):
     out = tmp_path / "result.dmscan"
     run("scan-worker", str(sample), "--display-root", "/Shown", "--out", str(out))
-    assert out.stat().st_mode & 0o777 == 0o644
+    assert out.stat().st_mode & 0o777 == 0o600
     tree = store.load(out)
     assert tree.root.name == "/Shown"
     assert tree.real_root == str(sample)

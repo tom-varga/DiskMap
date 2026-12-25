@@ -38,11 +38,14 @@ or a library such as Photos can be moved to the Trash from DiskMap.
 
 ## Installing
 
-DiskMap is a Mac app. It needs **macOS 14.4 (Sonoma) or later** and a Mac with an **Apple chip**
-(M1 or later); there's no version for Intel Macs yet. The Apple menu → About This Mac shows which
-chip you have.
+DiskMap is a Mac app. It needs **macOS 14.4 (Sonoma) or later**. Download it from the
+[Releases page](https://github.com/tom-varga/DiskMap/releases). There's a version for each kind of
+Mac, and Apple menu → About This Mac shows which you have:
 
-1. Open `DiskMap.dmg` and drag **DiskMap** onto the **Applications** folder.
+- **Chip: Apple M1** or later: `DiskMap-Apple-Silicon.dmg`
+- **Processor: Intel**: `DiskMap-Intel.dmg`
+
+1. Open the `.dmg` and drag **DiskMap** onto the **Applications** folder.
 2. Open DiskMap from Applications. macOS will say it can't verify the app, because it isn't
    signed with an Apple developer certificate. Dismiss the message.
 3. Open **System Settings → Privacy & Security**, scroll down to the message about DiskMap and

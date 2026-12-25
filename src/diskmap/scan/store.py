@@ -14,6 +14,7 @@ Saving changes to the same scan (it keeps its ``scanned_at``) just overwrites it
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import marshal
@@ -41,6 +42,18 @@ def support_dir() -> Path:
     if override:
         return Path(override)
     return Path.home() / "Library" / "Application Support" / "DiskMap"
+
+
+def make_private() -> None:
+    """Make the app's folder, readable only by the user: saved scans hold the names of their files.
+
+    A folder chosen with ``$DISKMAP_SUPPORT_DIR`` keeps its own permissions.
+    """
+    folder = support_dir()
+    with contextlib.suppress(OSError):
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not os.environ.get("DISKMAP_SUPPORT_DIR"):
+            folder.chmod(0o700)
 
 
 #: Earlier scans of each root kept: the most recent few, plus the first scan of each recent month.

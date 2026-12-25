@@ -24,6 +24,9 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
         The event loop's exit code. If a QApplication already exists (as under pytest-qt), the
         loop isn't started and 0 is returned.
     """
+    from ..scan.store import make_private
+
+    make_private()
     _configure_logging()
 
     from PySide6.QtWidgets import QApplication

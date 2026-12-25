@@ -38,14 +38,30 @@ a = Analysis(
         # "0.0.0+unknown" - PyInstaller doesn't carry a package's dist-info
         # metadata across the freeze by default.
         *copy_metadata("diskmap"),
+        (str(PROJECT_ROOT / "LICENSE"), "licenses"),
+        (str(PROJECT_ROOT / "packaging" / "licenses" / "*"), "licenses"),
     ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # GNU readline is under the GPL, and only an interactive Python uses it.
+    excludes=["readline"],
     noarchive=False,
 )
+
+# PySide6's hooks bring every Qt plugin. These parts aren't used, and Qt's virtual keyboard mustn't
+# ship: it's under the GPL, not the LGPL like the rest. Quick and Qml are only there for it.
+UNUSED = ("virtualkeyboard", "qtquick", "qtqml", "qtpdf", "libqpdf")
+
+
+def used(entries):
+    """Leave out the files of the Qt parts that aren't used."""
+    return [e for e in entries if not any(part in e[0].lower() for part in UNUSED)]
+
+
+a.binaries = used(a.binaries)
+a.datas = used(a.datas)
 
 pyz = PYZ(a.pure)
 
@@ -86,7 +102,7 @@ app = BUNDLE(
     info_plist={
         "NSHighResolutionCapable": True,
         "CFBundleShortVersionString": APP_VERSION,
-        "NSHumanReadableCopyright": "Personal tool.",
+        "NSHumanReadableCopyright": "Copyright © 2026 Tom Varga. MIT license.",
         # What the bundled Qt libraries need (their LC_BUILD_VERSION minos), not what Python needs.
         "LSMinimumSystemVersion": "14.4",
         # Folders the app reads without Full Disk Access still trigger these

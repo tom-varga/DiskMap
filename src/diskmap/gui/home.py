@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import os
 import time
 
@@ -66,7 +67,7 @@ class LocationTile(QFrame):
         self.setFixedWidth(260)
         icon = QLabel()
         icon.setPixmap(QFileIconProvider().icon(QFileInfo(path)).pixmap(QSize(40, 40)))
-        title = QLabel(f"<b>{name}</b>")
+        title = QLabel(f"<b>{html.escape(name)}</b>")
         text = QVBoxLayout()
         text.setSpacing(3)
         text.addWidget(title)

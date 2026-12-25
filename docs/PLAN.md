@@ -3,13 +3,12 @@
 A macOS desktop app that shows where disk space goes, as a zoomable map of nested blocks sized by
 how much space each folder and file uses.
 
-Built with the same stack and conventions as `~/Projects/MediaRater` (see
-`~/Projects/PROJECT_TOOLING_PLAYBOOK.md`). "DiskMap" is a working name.
+Built with Python, PySide6 and uv.
 
 ## Status (2026-11-01)
 
 **v1 and Phase 2 are built: milestones 1–14.** `make ci` passes (254 tests), on this Mac and in
-GitHub Actions (the repository is `tom-varga/DiskMap`, private). `make dmg` builds `DiskMap.dmg`.
+GitHub Actions (the repository is `tom-varga/DiskMap`). `make dmg` builds `DiskMap.dmg`.
 
 - **Milestone 3's checks are done:** `make cert` made the signing identity, so Full Disk Access
   survives rebuilds, and admin scans (full, and of just the locked folders) have been run.
@@ -34,20 +33,20 @@ GitHub Actions (the repository is `tom-varga/DiskMap`, private). `make dmg` buil
 | Memory | under 600 MB | CLI scan and save: 470 MB. App with the map open: 547 MB. |
 | Map after a scan | under 0.5 s | Opening the saved scan takes 0.83 s; the first draw takes 52 ms. |
 | Hover | instant | 6 µs to find the block and build its tooltip |
-| Totals against `du -sk` | equal | Equal for `~/Library`, `/Applications`, `/opt`, `~/Movies`, `~/Projects` and `Extreme Pro/Everything` |
-| External drive on its own | works | `/Volumes/Extreme Pro`: 68k files in 0.5 s |
+| Totals against `du -sk` | equal | Equal for `~/Library`, `/Applications`, `/opt`, `~/Movies`, `~/Projects` and `External/Everything` |
+| External drive on its own | works | `/Volumes/External`: 68k files in 0.5 s |
 | Not Scanned shrinks with Full Disk Access, then with an admin scan | — | **Yes** (2026-10-31): 856 unreadable folders without either, 249 with Full Disk Access, 70 after an admin scan, all protected by macOS from everyone. What's left unseen is mostly local Time Machine snapshots. |
 | First scan after a restart | — | **Not measured:** every timing above had folder data cached |
 
 **Found by the acceptance test, and fixed: APFS clones were counted once per copy.**
-- The scan of Extreme Pro added up to 688.9 GB on a volume using 555.8 GB, because files that
-  share blocks (such as MediaRater's exported clones) were each counted in full, as `du` counts
+- The scan of External added up to 688.9 GB on a volume using 555.8 GB, because files that
+  share blocks (such as clones an app exported) were each counted in full, as `du` counts
   them.
 - **Now each clone group is counted once.** The bulk reader asks for `ATTR_CMNEXT_CLONEID` and
   `ATTR_CMNEXT_CLONE_REFCNT`. The copy whose path sorts first carries the group's size, and the
   others show 0 bytes. Trashing a copy hands the size to the next one, and rescans and saved
   scans keep the groups.
-- **Extreme Pro:** 515.2 GB found (173.6 GB of clones counted once), so 40.6 GB isn't seen. The
+- **External:** 515.2 GB found (173.6 GB of clones counted once), so 40.6 GB isn't seen. The
   drive has no snapshots. Of the 4 folders the scan can't read, its Trash (`.Trashes`) is the
   likeliest place for that space.
 - **Macintosh HD:** 656.6 GB found, after 42.4 GB of clones in 61,554 copies were counted once.
@@ -145,7 +144,7 @@ The CLI is in the README. How the scanner and the map work, and what was learned
 - **Free Space and Not Scanned blocks** beside the volume's contents. Not Scanned is the space the
   app couldn't see.
 - **Hover** shows the name, size, modified date and full path.
-- **Click to zoom** into a folder. A breadcrumb bar (`Home › Macintosh HD › Users › tvarga › Movies
+- **Click to zoom** into a folder. A breadcrumb bar (`Home › Macintosh HD › Users › me › Movies
   (67.6 GB)`) leads back out.
 - **The home screen:**
   - lists the mounted disks with free-space bars
@@ -164,7 +163,7 @@ dialog.
 | Your files | **Never modified.** The only change the app can make to files is **Move to Trash**, after a confirmation. Nothing is deleted outright. Separately, **Free Snapshot Space** can remove local Time Machine snapshots, also after a confirmation (decided 2026-10-31: running low on space is a main reason to open DiskMap). |
 | What "size" means | Space actually allocated on disk, not the file's logical length. Sparse files such as Docker's VM disk then show what they really use. A preference switches to logical size. |
 | Hard links | Counted once, at the first path found. |
-| Volume boundaries | A scan never crosses into another mounted volume. `/Volumes/Extreme Pro` is scanned on its own. |
+| Volume boundaries | A scan never crosses into another mounted volume. `/Volumes/External` is scanned on its own. |
 | Macintosh HD | The scan reads the Data volume (`/System/Volumes/Data`) and shows its paths as `/Users/…`, `/Applications/…` and so on. macOS links these into `/`, and scanning both would count everything twice. The sealed system volume is one block with its size from the volume itself. |
 | Space the scan can't see | Shown as a **Not scanned** block = volume used − total scanned. Clicking it lists the folders that were denied and the known causes: local snapshots, purgeable space, swap. |
 | Scanning | `getattrlistbulk()` called through ctypes from a pool of 8 threads. One system call returns a batch of entries with their types and sizes. |
@@ -197,14 +196,14 @@ Run on this Mac (M4 Pro, 14 cores, Python 3.14.7 with the GIL) with `spikes/scan
 ## Tech stack
 
 - **Python 3.14, uv, direnv,** with the same pyproject, ruff, mypy, pytest, pre-commit, Makefile and
-  hatch-vcs versioning as MediaRater.
+  hatch-vcs versioning.
 - **PySide6:** a custom `QWidget` paints the map with `QPainter`. The home screen and dialogs are
   ordinary widgets.
 - **ctypes** for `getattrlistbulk`. No compiled extension is needed.
 - **PyObjC (Foundation, AppKit)** for Move to Trash (`NSFileManager.trashItemAtURL`), Reveal in
   Finder, volume names and icons.
 - **Click CLI** `diskmap` (short alias `dmap`), with `gui`, `scan` and `top` commands. As in
-  MediaRater, the core is Qt-free so the CLI and tests can use it.
+  other projects, the core is Qt-free so the CLI and tests can use it.
 
 ## Scanner
 
@@ -363,7 +362,7 @@ src/diskmap/
     map_view.py       painting, hover lookup, zoom, selection, shortcuts
     colours.py
     context_menu.py   Finder, Quick Look, trash, rescan, ignore
-    jobs.py           JobRunner (as in MediaRater) for scans
+    jobs.py           JobRunner for scans
 packaging/            app_entry.py, diskmap.spec, make_icon.py, AppIcon.icns
 spikes/               benchmark scripts from planning
 tests/
@@ -400,7 +399,7 @@ docs/                 PLAN.md, USER_GUIDE.md, DEVELOPER_GUIDE.md
   - Memory stays under the goal above.
   - Totals for a few folders match `du -sk`.
   - The Not scanned block shrinks with Full Disk Access, and again with an admin scan.
-  - A scan of `/Volumes/Extreme Pro` works on its own.
+  - A scan of `/Volumes/External` works on its own.
 
 ## Milestones
 
@@ -524,7 +523,7 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
       another. Files already sharing space don't count, since copying them again frees nothing:
       hard links to the same file, and copies in the same APFS clone group.
     - **Checking, cheapest first:** the first and last 64 KB of each candidate, then a full
-      SHA-256 in 4 MB chunks (MediaRater's approach), only where those match. Four threads read,
+      SHA-256 in 4 MB chunks, only where those match. Four threads read,
       with the progress page counting bytes checked and Stop available.
     - **Remembering hashes:** they're kept in Application Support by path, size and modified time,
       so checking again only reads files that changed.
@@ -567,7 +566,7 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
 - **First-scan speed.** The measured times had directory data cached. A cold scan after a restart
   will be slower.
 - **Unsigned app.** It runs on this Mac. Running it on other Macs without warnings needs a paid
-  Developer ID and notarisation, as with MediaRater.
+  Developer ID and notarisation.
 
 ## Open questions
 

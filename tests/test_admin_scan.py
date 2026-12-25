@@ -54,7 +54,48 @@ def test_worker_writes_progress(sample: Path, tmp_path: Path):
     result = CliRunner().invoke(main, [*args, "--progress", str(progress)])
     assert result.exit_code == 0, result.output
     assert '"files": 7' in progress.read_text()
-    assert progress.stat().st_mode & 0o777 == 0o644
+    assert progress.stat().st_mode & 0o777 == 0o600
+
+
+def test_worker_never_writes_through_a_link(sample: Path, tmp_path: Path):
+    from click.testing import CliRunner
+
+    from diskmap.cli import main
+
+    victim = tmp_path / "victim"
+    victim.write_text("precious")
+    for name in ("out.dmscan", "progress.json"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / name).symlink_to(victim)
+        args = ["scan-worker", str(sample), "--display-root", "/", "--out", str(folder / "out.dmscan")]  # fmt: skip
+        result = CliRunner().invoke(main, [*args, "--progress", str(folder / "progress.json")])
+        assert isinstance(result.exception, FileExistsError)
+    assert victim.read_text() == "precious"
+
+
+def test_root_creates_files_as_the_user(monkeypatch):
+    calls = []
+    monkeypatch.setattr(access, "is_root", lambda: True)
+    monkeypatch.setattr(os, "getgroups", lambda: [0, 80])
+    monkeypatch.setattr(os, "getegid", lambda: 0)
+    for name in ("setgroups", "setegid", "seteuid"):
+        monkeypatch.setattr(os, name, lambda v, name=name: calls.append((name, v)))
+    with access.acting_as((501, 20)):
+        assert calls == [("setgroups", [20]), ("setegid", 20), ("seteuid", 501)]
+        calls.clear()
+    assert calls == [("seteuid", 0), ("setegid", 0), ("setgroups", [0, 80])]
+
+
+def test_worker_as_root_needs_an_owner(sample: Path, tmp_path: Path, monkeypatch):
+    from click.testing import CliRunner
+
+    from diskmap.cli import main
+
+    monkeypatch.setattr(access, "is_root", lambda: True)
+    out = tmp_path / "out.dmscan"
+    args = ["scan-worker", str(sample), "--display-root", "/", "--out", str(out)]
+    assert CliRunner().invoke(main, args).exit_code == 2 and not out.exists()
 
 
 @pytest.fixture
