@@ -91,12 +91,15 @@ def acting_as(owner: tuple[int, int] | None) -> Iterator[None]:
 
     The rights belong to the whole process, so no scan may be running meanwhile. Without root's
     rights, or without an owner, this does nothing.
+
+    Extra groups are dropped for good. macOS can list more of them than ``setgroups`` accepts (16),
+    so they can't always be put back, and root can read everything without them.
     """
     if owner is None or not is_root():
         yield
         return
     uid, gid = owner
-    groups, old_gid = os.getgroups(), os.getegid()
+    old_gid = os.getegid()
     os.setgroups([gid])
     os.setegid(gid)
     os.seteuid(uid)
@@ -105,7 +108,6 @@ def acting_as(owner: tuple[int, int] | None) -> Iterator[None]:
     finally:
         os.seteuid(0)
         os.setegid(old_gid)
-        os.setgroups(groups)
 
 
 def create_private(path: Path) -> BinaryIO:

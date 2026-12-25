@@ -77,14 +77,21 @@ def test_worker_never_writes_through_a_link(sample: Path, tmp_path: Path):
 def test_root_creates_files_as_the_user(monkeypatch):
     calls = []
     monkeypatch.setattr(access, "is_root", lambda: True)
-    monkeypatch.setattr(os, "getgroups", lambda: [0, 80])
+    monkeypatch.setattr(os, "getgroups", lambda: list(range(17)))  # more than setgroups accepts
     monkeypatch.setattr(os, "getegid", lambda: 0)
-    for name in ("setgroups", "setegid", "seteuid"):
+    for name in ("setegid", "seteuid"):
         monkeypatch.setattr(os, name, lambda v, name=name: calls.append((name, v)))
+
+    def setgroups(groups: list[int]) -> None:
+        if len(groups) > 16:
+            raise ValueError("too many groups")
+        calls.append(("setgroups", groups))
+
+    monkeypatch.setattr(os, "setgroups", setgroups)
     with access.acting_as((501, 20)):
         assert calls == [("setgroups", [20]), ("setegid", 20), ("seteuid", 501)]
         calls.clear()
-    assert calls == [("seteuid", 0), ("setegid", 0), ("setgroups", [0, 80])]
+    assert calls == [("seteuid", 0), ("setegid", 0)]
 
 
 def test_worker_as_root_needs_an_owner(sample: Path, tmp_path: Path, monkeypatch):
