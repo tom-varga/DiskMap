@@ -52,10 +52,15 @@ Mac, and Apple menu → About This Mac shows which you have:
 - **Processor: Intel**: `DiskMap-Intel.dmg`
 
 1. Open the `.dmg` and drag **DiskMap** onto the **Applications** folder.
-2. Open DiskMap from Applications. macOS will say it can't verify the app, because it isn't
-   signed with an Apple developer certificate. Dismiss the message.
+2. Open DiskMap from Applications. macOS will say it was not opened, because Apple hasn't checked
+   it: that needs a paid Apple developer account. Click **Done**, not **Move to Trash**.
+
+   <img src="images/not-opened.png" width="268" alt="The message from macOS: “DiskMap.app” Not Opened, with the buttons Move to Trash and Done">
+
 3. Open **System Settings → Privacy & Security**, scroll down to the message about DiskMap and
-   click **Open Anyway**. After this one time, it opens like any other app.
+   click **Open Anyway**, then confirm. The button is only there for about an hour after step 2, so
+   if you don't see it, do step 2 again. After this, DiskMap opens like any other app, until you
+   download a new version.
 4. To let DiskMap see everything, such as Mail, Messages and other apps' data, turn it on in
    **System Settings → Privacy & Security → Full Disk Access** (click **+** and choose DiskMap if
    it isn't listed). Then quit DiskMap and open it again. Without this it still works, but more of
