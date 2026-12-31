@@ -12,6 +12,7 @@ import os
 import struct
 
 from .listing import Listing
+from .online import DATALESS
 
 _libc = ctypes.CDLL(None, use_errno=True)
 try:
@@ -34,6 +35,7 @@ _ATTR_BIT_MAP_COUNT = 5
 _ATTR_CMN_NAME = 0x00000001
 _ATTR_CMN_OBJTYPE = 0x00000008
 _ATTR_CMN_MODTIME = 0x00000400
+_ATTR_CMN_FLAGS = 0x00040000
 _ATTR_CMN_FILEID = 0x02000000
 _ATTR_CMN_ERROR = 0x20000000
 _ATTR_CMN_RETURNED_ATTRS = 0x80000000
@@ -71,6 +73,7 @@ _REQUEST = _AttrList(
     | _ATTR_CMN_ERROR
     | _ATTR_CMN_OBJTYPE
     | _ATTR_CMN_MODTIME
+    | _ATTR_CMN_FLAGS
     | _ATTR_CMN_FILEID,
     0,
     _ATTR_DIR_MOUNTSTATUS,
@@ -81,13 +84,13 @@ _REQUEST = _AttrList(
 # Each entry starts with the same fields:
 #   length, returned attribute set (common and volume skipped; folder, file, extended),
 #   error, name reference (offset, length), object type, modified time (seconds, nanoseconds),
-#   file id.
+#   flags, file id.
 # The kernel packs ATTR_CMN_ERROR straight after the returned set; the rest follow bit order.
 # Folder attributes follow only for folders, and file attributes only for everything else, as the
 # returned set says. The extended attributes (clone id, then how many clones share the blocks)
 # come after those. FSOPT_PACK_INVAL_ATTRS fills in zeros for anything a file system lacks, so
 # within each group the layout is fixed.
-_COMMON = struct.Struct("<I8xIIIIiIIqqQ")
+_COMMON = struct.Struct("<I8xIIIIiIIqqIQ")
 _FILE = struct.Struct("<Iqq")  # link count, logical size, allocated size
 _DIR = struct.Struct("<I")  # mount status
 _CLONE = struct.Struct("<QI")  # clone id, clone reference count
@@ -132,7 +135,7 @@ def list_dir(path: str, buf: ctypes.Array[ctypes.c_char], dev: int = 0) -> Listi
                 return out
             off = 0
             for _ in range(n):
-                (length, dirattr, fileattr, extattr, error, name_off, name_len, objtype, mtime, _ns, fileid) = unpack(mv, off)  # fmt: skip
+                (length, dirattr, fileattr, extattr, error, name_off, name_len, objtype, mtime, _ns, flags, fileid) = unpack(mv, off)  # fmt: skip
                 at = off + _NAME_REF_AT + name_off
                 name = mv[at : at + name_len - 1].tobytes().decode("utf-8", "surrogateescape")
                 if error:
@@ -151,6 +154,8 @@ def list_dir(path: str, buf: ctypes.Array[ctypes.c_char], dev: int = 0) -> Listi
                         clone_id, refs = unpack_clone(mv, at)
                         if refs > 1:
                             out.clones.append((len(names), clone_id))
+                    if flags & DATALESS:
+                        out.online.append(name)
                     names.append(name)
                     sizes.append(alloc)
                     logical.append(total)

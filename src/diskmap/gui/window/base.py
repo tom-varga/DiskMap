@@ -61,6 +61,7 @@ class WindowBase(QMainWindow):
     if TYPE_CHECKING:
         tree: Tree | None
         root_name: str
+        _sizes_before: bool | None
         _target: tuple[str, str] | None
         _scanner: (
             walker.Scanner | access.AdminScan | access.AdminFolderScan | DuplicateFinder | None

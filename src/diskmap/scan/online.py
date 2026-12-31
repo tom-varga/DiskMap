@@ -15,6 +15,8 @@ from collections.abc import Iterator
 
 #: The error from opening something that's only online, while downloads are off.
 ONLINE_ONLY = errno.EDEADLK
+#: ``SF_DATALESS`` from <sys/stat.h>: the flag on a file or folder whose contents are only online.
+DATALESS = 0x40000000
 
 # From <sys/resource.h>.
 _IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES = 3

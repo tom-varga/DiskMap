@@ -137,7 +137,7 @@ class FolderTab(QWidget):
         for c in scope.dirs:
             if not ignore.hides_dir(c):
                 size = c.logical_size if logical else c.size
-                rows.append(_EntryRow(c.name, c, -1, size, c.mtime, "Folder", True))
+                rows.append(_EntryRow(c.shown_name, c, -1, size, c.mtime, "Folder", True))
         sizes = scope.logical if logical else scope.sizes
         for i, name in enumerate(scope.file_names()):
             if not ignore.hides_name(name):
@@ -214,7 +214,7 @@ class SearchTab(QWidget):
             d = hit.dir
             if hit.is_folder:
                 size = d.logical_size if logical else d.size
-                rows.append(_EntryRow(d.name, d, -1, size, d.mtime, "Folder", True))
+                rows.append(_EntryRow(d.shown_name, d, -1, size, d.mtime, "Folder", True))
             else:
                 name = hit.name()
                 kind = kinds.NAMES[kinds.extension_kind(name)]

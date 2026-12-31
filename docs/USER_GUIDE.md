@@ -22,6 +22,7 @@ and after it asks you:
 - [What changed since an earlier scan](#what-changed-since-an-earlier-scan)
 - [Finding duplicates](#finding-duplicates)
 - [Doing something with an item](#doing-something-with-an-item)
+- [iCloud Drive](#icloud-drive)
 - [What the sizes mean](#what-the-sizes-mean)
 - [Seeing everything](#seeing-everything)
 - [The ignore list](#the-ignore-list)
@@ -39,6 +40,7 @@ come back to it.
   home folder. Each one says when you last scanned it. Click one to see its map:
   - If it has been scanned before, the saved scan opens straight away.
   - If not, it's scanned first.
+- **iCloud Drive** is listed too, if you use it (see [iCloud Drive](#icloud-drive)).
 - **Recent Scans** lists the scans DiskMap has kept, newest first.
   - **Open** shows the saved scan.
   - **Rescan** scans it again.
@@ -310,6 +312,24 @@ Select a block, then use the **Item** menu or right-click it:
 The disk or folder you scanned can't be moved to the Trash from its own map.
 
 **Moving to the Trash doesn't free the space yet.** The space comes back when you empty the Trash.
+
+## iCloud Drive
+
+macOS can keep a file in iCloud only, and download it when you open it. It then uses no space on
+this Mac, so the map of your disk doesn't show it. The **iCloud Drive** tile on the home page opens
+a map of everything in iCloud Drive, whether or not it's downloaded.
+
+- **Sizes are the files' full sizes,** not the space they use here. A folder's tooltip also says how
+  much of it is on this Mac.
+- **A paler file with a dashed edge and a small cloud** is online only.
+- **Folders are named after their apps.** **Your files** is what you see in Finder's iCloud Drive.
+- **Nothing is downloaded** by looking at the map. When a whole folder is online only, macOS doesn't
+  say how big it is, so it isn't on the map. The status bar counts these folders.
+- **It isn't all of your iCloud space.** Photos, device backups and messages use it too, but DiskMap
+  can't see them. System Settings ▸ your name ▸ iCloud shows the whole plan. The tile shows only how
+  much is free in it.
+- **Moving something to the Trash here removes it from your other devices too.** DiskMap says so when
+  it asks.
 
 ## What the sizes mean
 

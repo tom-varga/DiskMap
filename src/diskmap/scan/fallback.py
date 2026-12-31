@@ -9,6 +9,7 @@ import os
 from typing import Any
 
 from .listing import Listing
+from .online import DATALESS
 
 
 def new_buffer() -> None:
@@ -42,6 +43,8 @@ def list_dir(path: str, buf: Any = None, dev: int = 0) -> Listing:
                 continue
             if st.st_nlink > 1:
                 out.links.append((len(out.names), st.st_ino))
+            if getattr(st, "st_flags", 0) & DATALESS:
+                out.online.append(entry.name)
             out.names.append(entry.name)
             out.sizes.append(st.st_blocks * 512)
             out.logical.append(st.st_size)

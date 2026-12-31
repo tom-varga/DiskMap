@@ -86,6 +86,11 @@ def file_edge(group: int) -> QColor:
     return QColor.fromHslF(0, 0, 0.55) if h is None else QColor.fromHslF(h, 0.35, 0.50)
 
 
+def online_fill(color: QColor) -> QColor:
+    """Return ``color`` faded towards white, for a file that's only online."""
+    return QColor.fromRgbF(*(0.4 * c + 0.6 for c in (color.redF(), color.greenF(), color.blueF())))
+
+
 # Coloring by kind of file (see diskmap.layout.kinds), in kind order. Mostly the Okabe-Ito
 # palette, which stays distinct for the common kinds of color blindness. Video and Photos, the
 # largest kinds on most Macs, are as far apart as it allows (vermilion and yellow); Archives is

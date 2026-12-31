@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from ... import finder
 from ...layout.kinds import package_of
+from ...scan import cloud
 from ...scan.tree import Dir
 from ...units import fmt_size
 from ..items import (
@@ -103,11 +104,16 @@ class ItemActions(WindowBase):
         if _package_holding(item) is not None:
             return  # the menu says why; the delete key in the list mustn't get round it
         what = "folder" if item.is_folder else "file"
+        shared = (
+            "It's in iCloud Drive, so it will go from your other devices too. "
+            if cloud.holds(item.real_path)
+            else ""
+        )
         answer = QMessageBox.question(
             self,
             "Move to Trash",
-            f"Move the {what} “{item.name}” ({fmt_size(item.size)}) to the Trash?\n\n"
-            f"{item.real_path}\n\nYou can put it back from the Trash.",
+            f"Move the {what} “{title(item)}” ({fmt_size(item.size)}) to the Trash?\n\n"
+            f"{item.real_path}\n\n{shared}You can put it back from the Trash.",
             QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
             QMessageBox.StandardButton.Cancel,
         )

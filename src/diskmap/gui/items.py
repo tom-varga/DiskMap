@@ -35,6 +35,8 @@ class Item:
     shared: int = 0
     #: FILE with copies: the path of the copy the shared space is counted on, or "" if this one.
     counted_at: str = ""
+    #: FILE: its contents are only online, such as in iCloud.
+    online: bool = False
 
     @property
     def is_folder(self) -> bool:
@@ -86,6 +88,7 @@ def file_item(tree: Tree, d: Dir, index: int, logical: bool = False) -> Item:
         copies,
         shared,
         counted_at,
+        name in d.online,
     )
 
 
@@ -93,7 +96,8 @@ def item_for(box: tm.Box, tree: Tree) -> Item:
     """Describe what ``box`` stands for."""
     d = box.dir
     if box.kind == tm.FOLDER:
-        return Item(tm.FOLDER, d, -1, box.name, box.size, d.path(), tree.real_path(d), d.mtime)
+        name = d.name if d.label else box.name  # the label isn't a name to act on
+        return Item(tm.FOLDER, d, -1, name, box.size, d.path(), tree.real_path(d), d.mtime)
     if box.kind == tm.FILE:
         return dataclasses.replace(file_item(tree, d, box.index), name=box.name, size=box.size)
     if box.kind in tm.EXTRAS:
@@ -137,7 +141,13 @@ def title(item: Item) -> str:
         return fmt_count(item.index, "small item")
     if item.kind == tm.IGNORED:
         return fmt_count(item.index, "ignored item")
+    if item.kind == tm.FOLDER and item.dir.label:
+        return item.dir.label
     return item.name
+
+
+#: Where a file is when only its name and details are on this Mac.
+ONLINE_TEXT = "online only, using no space on this Mac"
 
 
 def status_text(item: Item) -> str:
@@ -152,7 +162,8 @@ def status_text(item: Item) -> str:
             f"{item.path}  ·  {fmt_size(item.shared)} shared with "
             f"{fmt_count(item.copies, 'other copy', 'other copies')}, {where}"
         )
-    return f"{item.path}  ·  {fmt_size(item.size)}"
+    where = f"  ·  {ONLINE_TEXT}" if item.online else ""
+    return f"{item.path}  ·  {fmt_size(item.size)}{where}"
 
 
 def _when(t: int) -> str:
@@ -187,6 +198,8 @@ def describe(item: Item) -> Card:
             ("Shared", f"with {others} (APFS clones), so it's counted once"),
             ("Counted", f"at {item.counted_at}" if item.counted_at else "here"),
         ]
+    if item.online:
+        rows.append(("Stored", ONLINE_TEXT))
     if item.kind == tm.FOLDER:
         rows.append(("Contains", fmt_count(item.dir.count, "file")))
     if item.is_single:

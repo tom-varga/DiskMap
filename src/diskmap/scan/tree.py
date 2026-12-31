@@ -10,6 +10,7 @@ from typing import NamedTuple
 # Shared by every folder that has no files, which saves three arrays per folder. Never mutated:
 # a folder with files always gets arrays of its own.
 _EMPTY: array[int] = array("q")
+_NONE: frozenset[str] = frozenset()
 
 
 class File(NamedTuple):
@@ -32,12 +33,14 @@ class Dir:
         "count",
         "dirs",
         "error",
+        "label",
         "logical",
         "logical_size",
         "mtime",
         "mtimes",
         "name",
         "names",
+        "online",
         "parent",
         "size",
         "sizes",
@@ -45,11 +48,15 @@ class Dir:
 
     def __init__(self, name: str, parent: Dir | None = None, mtime: int = 0) -> None:
         self.name = name
+        #: What to call it instead of its name on the disk, or "". Not saved with the scan.
+        self.label = ""
         self.parent = parent
         self.mtime = mtime
         self.dirs: list[Dir] = []
         #: The folder's file names joined with NUL, which no file name can contain.
         self.names = ""
+        #: Names of the files whose contents are only online, so they use no space here.
+        self.online = _NONE
         self.sizes = _EMPTY
         self.logical = _EMPTY
         self.mtimes = _EMPTY
@@ -62,6 +69,11 @@ class Dir:
 
     def __repr__(self) -> str:
         return f"<Dir {self.path()!r} {self.size:,} bytes>"
+
+    @property
+    def shown_name(self) -> str:
+        """Return the folder's label if it has one, otherwise its name."""
+        return self.label or self.name
 
     def file_names(self) -> list[str]:
         """Return the names of the files directly in this folder."""

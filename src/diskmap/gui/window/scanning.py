@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ... import cleanup, clonify
-from ...scan import access, store, unseen, volumes, walker
+from ...scan import access, cloud, store, unseen, volumes, walker
 from ...scan.duplicates import DuplicateFinder, Duplicates
 from ...scan.tree import Dir, Tree
 from ...units import fmt_count
@@ -277,11 +277,24 @@ class Scanning(WindowBase):
         self._history_pos = -1
         self.map.root_label = self.root_name
         self.panel.root_label = self.root_name
+        self._choose_sizes(cloud.is_cloud(tree.real_root))
         self.map.set_tree(tree)
         self._apply_view()
         self._search_again()
         self._show_page(self.map_page)
         self.show_summary()
+
+    def _choose_sizes(self, in_cloud: bool) -> None:
+        """Show iCloud Drive by file length: what's only online uses no space on the disk.
+
+        Opening anything else goes back to the sizes shown before.
+        """
+        if in_cloud and self._sizes_before is None:
+            self._sizes_before = self.map.logical
+            self.map.logical = True
+        elif not in_cloud and self._sizes_before is not None:
+            self.map.logical, self._sizes_before = self._sizes_before, None
+        self.act_logical.setChecked(self.map.logical)
 
     def _save(self) -> None:
         """Save the tree after a change, in the background."""

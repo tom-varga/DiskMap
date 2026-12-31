@@ -13,6 +13,8 @@ import platform
 import struct
 from dataclasses import dataclass
 
+from . import cloud
+
 _libc = ctypes.CDLL(None, use_errno=True)
 
 # The macOS root volume is the sealed, read-only system volume. Everything else (/Users,
@@ -216,6 +218,8 @@ def scan_target(path: str) -> tuple[str, str]:
 
 def display_name(real_root: str, display_root: str) -> str:
     """Return what to call a scan's root: a volume's name, or the folder's own name."""
+    if cloud.is_cloud(real_root):
+        return cloud.NAME
     try:
         if display_root == "/":
             return volume_for("/").name

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...layout import treemap as tm
-from ...scan import container, unseen, volumes
+from ...scan import cloud, container, unseen, volumes
 from ...units import fmt_count, fmt_size
 from ..items import (
     Card,
@@ -30,6 +30,9 @@ def _thin_job(ctx: JobContext, mount_point: str) -> unseen.Thinned:
 class Space(WindowBase):
     """The main window's Not Scanned card and panel, and freeing snapshot space."""
 
+    def _in_cloud(self) -> bool:
+        return self.tree is not None and cloud.is_cloud(self.tree.real_root)
+
     def _describe(self, item: Item) -> Card:
         """Make ``item``'s hover card: with its change when comparing, or why, for Not Scanned."""
         if item.kind == tm.SWAP:
@@ -41,6 +44,9 @@ class Space(WindowBase):
             return dataclasses.replace(card, rows=[*card.rows, ("In use", used)])
         if item.kind != tm.UNSEEN or self.tree is None:
             card = describe(item)
+            if self._in_cloud() and item.kind == tm.FOLDER:
+                here = ("On this Mac", fmt_size(item.dir.size))
+                card = dataclasses.replace(card, rows=[*card.rows[:1], here, *card.rows[1:]])
             change = self._change_text(item)
             return (
                 card

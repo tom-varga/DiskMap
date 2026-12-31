@@ -195,7 +195,7 @@ class Navigation(WindowBase):
             return
         chain = ancestors(d)
         self._render_crumb()
-        self.setWindowTitle(f"DiskMap — {self.root_name if len(chain) == 1 else d.name}")
+        self.setWindowTitle(f"DiskMap — {self.root_name if len(chain) == 1 else d.shown_name}")
 
     def _render_crumb(self) -> None:
         """Show the path to the folder on the map, leaving out middle folders if it's too long.
@@ -209,7 +209,7 @@ class Navigation(WindowBase):
             self.crumb.setText("")
             return
         chain = ancestors(d)
-        names = [self.root_name if i == 0 else c.name for i, c in enumerate(chain)]
+        names = [self.root_name if i == 0 else c.shown_name for i, c in enumerate(chain)]
         size = d.logical_size if self.map.logical else d.size
         if self.map.small_only:
             names.append(fmt_count(self.map.small_only, "small item"))

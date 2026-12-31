@@ -41,6 +41,17 @@ def support_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def _no_icloud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the user's own iCloud Drive, and the space left in their plan, out of the tests."""
+    from diskmap.scan import cloud
+
+    monkeypatch.setattr(cloud, "FOLDER", str(tmp_path / "Mobile Documents"))
+    monkeypatch.setattr(
+        cloud, "QUOTA_COMMAND", ("/bin/echo", "5000000000 bytes of quota remaining")
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_modals(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unexpected modal wedges the offscreen event loop forever."""
     from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox

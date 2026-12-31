@@ -236,7 +236,7 @@ class _Layout:
             size, kind, ref = it
             if kind == FOLDER:
                 assert isinstance(ref, Dir)
-                child = Box(rx, ry, rw, rh, FOLDER, depth, size, ref, ref.name)
+                child = Box(rx, ry, rw, rh, FOLDER, depth, size, ref, ref.shown_name)
                 child.group = self.groups.get(ref, box.group)
                 box.children.append(child)
                 self.fill(child)
@@ -308,7 +308,7 @@ def layout(
     groups = groups if groups is not None else top_level_groups(top.root(), logical)
     lay = _Layout(style or Style(), logical, groups, ignore, extras, small_only)
     size = lay.size(top) + sum(e.size for e in extras if e.size > 0)
-    box = Box(x, y, w, h, FOLDER, 0, size, top, top.name, group=group_of(top, groups))
+    box = Box(x, y, w, h, FOLDER, 0, size, top, top.shown_name, group=group_of(top, groups))
     lay.fill(box)
     if small_only:
         box.size = sum(c.size for c in box.children)

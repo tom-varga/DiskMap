@@ -6,7 +6,7 @@ import html
 import os
 import time
 
-from PySide6.QtCore import QFileInfo, QSize, Qt, Signal
+from PySide6.QtCore import QFileInfo, QProcess, QSize, Qt, Signal
 from PySide6.QtGui import QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..scan import access, store, volumes
+from ..scan import access, cloud, store, volumes
 from ..units import fmt_count, fmt_size
 from . import themed
 
@@ -195,6 +195,10 @@ class HomePage(QWidget):
         page.addLayout(top)
         page.addSpacing(14)
         page.addLayout(body, 1)
+        #: Bytes left in the user's iCloud plan, once macOS has said (None: not known).
+        self._cloud_free: int | None = None
+        self._quota = QProcess(self)
+        self._quota.finished.connect(self._read_quota)
         self.refresh()
 
     def refresh(self) -> None:
@@ -221,14 +225,44 @@ class HomePage(QWidget):
             entries.append((v.mount_point, v.name, detail, used))
         home = os.path.expanduser("~")
         entries.append((home, "Home folder", home, None))
+        if cloud.exists():
+            entries.append((cloud.FOLDER, cloud.NAME, self._cloud_detail(), None))
+            self._ask_quota()
         for path, name, detail, used in entries:
             saved = by_root.get(volumes.scan_target(path)[0])
             last = f"Scanned {when(saved.scanned_at)}" if saved else "Not scanned yet"
             tile = LocationTile(path, name, detail, used, last)
+            if path == cloud.FOLDER:
+                tile.setToolTip(
+                    "Files and app documents in iCloud Drive, downloaded or not.\n"
+                    "Photos, backups and messages in iCloud aren't included: for those, see "
+                    "System Settings ▸ your name ▸ iCloud."
+                )
             tile.clicked.connect(self.openRequested)
             self.tiles.append(tile)
         self._columns = 0
         self._place_tiles()
+
+    def _cloud_detail(self) -> str:
+        if self._cloud_free is None:
+            return "Your files and apps' documents"
+        return f"{fmt_size(self._cloud_free)} free in your iCloud plan"
+
+    def _ask_quota(self) -> None:
+        """Ask macOS for the space left in the iCloud plan, without waiting for the answer."""
+        if self._quota.state() == QProcess.ProcessState.NotRunning:
+            program, *arguments = cloud.QUOTA_COMMAND
+            self._quota.start(program, arguments)
+
+    def _read_quota(self) -> None:
+        output = bytes(self._quota.readAllStandardOutput().data()).decode("utf-8", "replace")
+        free = cloud.parse_quota(output)
+        if free is None:
+            return
+        self._cloud_free = free
+        for tile in self.tiles:
+            if tile.path == cloud.FOLDER:
+                tile.detail.setText(self._cloud_detail())
 
     def _place_tiles(self) -> None:
         """Lay the tiles out in two columns, or one when the window is too narrow for two."""
@@ -250,7 +284,8 @@ class HomePage(QWidget):
         self.recents.clear()
         for s in saved:
             name = volumes.display_name(s.real_root, s.display_root)
-            item = QTreeWidgetItem([name, fmt_size(s.size), when(s.scanned_at)])
+            size = s.logical_size if cloud.is_cloud(s.real_root) else s.size
+            item = QTreeWidgetItem([name, fmt_size(size), when(s.scanned_at)])
             item.setToolTip(0, f"{s.display_root}\n{fmt_count(s.count, 'file')}")
             item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             item.setData(0, _ROLE, s)

@@ -57,6 +57,7 @@ src/diskmap/
     bulk.py         getattrlistbulk() through ctypes: one call reads many entries
     fallback.py     os.scandir + lstat, for volumes without bulk attributes
     online.py       no_downloads(): reading never downloads what's only in iCloud
+    cloud.py        iCloud Drive's folder, its apps' names, the space left in the plan
     listing.py      Listing: what reading one folder produces, from either reader
     walker.py       Scanner: thread pool, queue, hard links, progress, cancel; rescan()
     tree.py         Dir (one per folder, files in arrays) and Tree
@@ -219,6 +220,11 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   stop or a failure goes back to that page: the map if there's a tree to show, otherwise home.
 - **If a saved scan can't be read,** a fresh scan starts. The progress page stays up throughout
   (`_load_failed`).
+- **iCloud Drive** is a scan of `~/Library/Mobile Documents` shown by file length
+  (`Scanning._choose_sizes`), since what's only online has no blocks here. `Dir.online` holds the
+  names of such files, from the `SF_DATALESS` flag. `Dir.label` holds the app's name for a folder
+  like `com~apple~Pages`: show `shown_name`, but use `name` for paths and the ignore list. The
+  space left in the plan comes from `brctl quota`; if that ever changes, the tile leaves it out.
 - **Recent Scans reads only each file's header** (`store.list_saved`). The header carries the
   shown root and the totals. A location tile says when it was last scanned, by matching
   `scan_target(path)` against those headers.

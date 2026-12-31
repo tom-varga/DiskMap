@@ -38,8 +38,9 @@ from ..layout import ignore
 from ..layout import treemap as tm
 from ..layout.changes import Comparison
 from ..layout.kinds import KindIndex
-from ..scan import access, store, unseen, volumes, walker
+from ..scan import access, cloud, store, unseen, volumes, walker
 from ..scan.duplicates import DuplicateFinder
+from ..scan.online import ONLINE_ONLY
 from ..scan.tree import Dir, Tree
 from ..settings import Settings
 from ..units import fmt_count, fmt_size
@@ -98,6 +99,8 @@ class MainWindow(
         self.resize(1400, 900)
         self.tree: Tree | None = None
         self.root_name = ""
+        #: While iCloud Drive is shown: whether file lengths were shown before it.
+        self._sizes_before: bool | None = None
         self._target: tuple[str, str] | None = None
         #: The scan in progress, for its progress and Stop.
         self._scanner: (
@@ -525,6 +528,8 @@ class MainWindow(
     def _apply_view(self) -> None:
         """Rebuild what the map leaves out and shows beside the root, for the current tree."""
         tree = self.tree
+        if tree is not None:
+            cloud.add_labels(tree)
         hidden = (
             ignore.build(self.settings.ignore, tree)
             if self.settings.hide_ignored
@@ -631,13 +636,25 @@ class MainWindow(
         elif vol is not None:
             parts.append(f"{fmt_size(vol.used - tree.root.size)} not seen")
         denied = self._denied = tree.denied()
+        in_cloud = cloud.is_cloud(tree.real_root)
+        if in_cloud:
+            parts.append(
+                f"{fmt_size(tree.root.logical_size)} in iCloud Drive, "
+                f"{fmt_size(tree.root.size)} of it on this Mac"
+            )
+            unknown = [d for d in denied if d.error == ONLINE_ONLY]
+            denied = [d for d in denied if d.error != ONLINE_ONLY]
+            if unknown:
+                parts.append(f"{fmt_count(len(unknown), 'folder')} online only, size unknown")
         self._unseen = None
-        self._locked = access.locked(denied)
+        self._locked = access.locked(self._denied)
         if denied:
             parts.append(f"{fmt_count(len(denied), 'folder')} couldn't be read")
         copies, shared = tree.clones.counted_once()
         if copies:
             parts.append(f"{fmt_size(shared)} in clones counted once")
+        if in_cloud:
+            parts.append("Photos, backups and messages in iCloud aren't included")
         self._summary = "  ·  ".join(parts)
         if show:
             self.info.setText(self._summary)

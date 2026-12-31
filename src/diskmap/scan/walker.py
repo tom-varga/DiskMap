@@ -136,6 +136,8 @@ class Scanner:
             if listing.names:
                 d.names = "\0".join(listing.names)
                 d.sizes, d.logical, d.mtimes = listing.sizes, listing.logical, listing.mtimes
+            if listing.online:
+                d.online = frozenset(listing.online)
             linked: set[int] = set()
             if listing.links:
                 dupes = 0

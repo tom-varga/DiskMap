@@ -644,10 +644,13 @@ class _Painter:
         else:
             k = self.kinds.file_kind(b.dir, b.name)
             top, bottom, edge = colours.kind_fill(k), colours.kind_shade(k), colours.kind_edge(k)
+        online = b.name in b.dir.online
+        if online and self.changes is None:
+            top, bottom = colours.online_fill(top), colours.online_fill(bottom)
         grad = QLinearGradient(r.topLeft(), r.bottomLeft())
         grad.setColorAt(0, top)
         grad.setColorAt(1, bottom)
-        p.setPen(QPen(edge, 0))
+        p.setPen(QPen(edge, 0, Qt.PenStyle.DashLine if online else Qt.PenStyle.SolidLine))
         p.setBrush(QBrush(grad))
         p.drawPolygon(page)
         if fold:
@@ -661,9 +664,23 @@ class _Painter:
                     ]
                 )
             )
+        if online and b.w > 24 and b.h > 40:
+            self.cloud(r.left() + 5, r.top() + 5, edge)
         p.setBrush(Qt.BrushStyle.NoBrush)
         if b.w > 46 and b.h > 26:
             self.centred(r, b.name, fmt_size(b.size))
+
+    def cloud(self, x: float, y: float, color: QColor) -> None:
+        """Draw a small cloud, 12 x 8 points, with its top left at ``(x, y)``."""
+        shape = QPainterPath()
+        shape.setFillRule(Qt.FillRule.WindingFill)
+        shape.addRoundedRect(QRectF(x, y + 3.5, 12, 4.5), 2.2, 2.2)
+        shape.addEllipse(QRectF(x + 1.5, y + 1.5, 5, 5))
+        shape.addEllipse(QRectF(x + 4.5, y, 6, 6))
+        p = self.p
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.fillPath(shape, color)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
 
     def small(self, b: tm.Box) -> None:
         p = self.p

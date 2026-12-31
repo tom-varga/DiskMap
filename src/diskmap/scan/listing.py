@@ -30,6 +30,8 @@ class Listing:
     #: ``(index, clone id)`` for files whose blocks are shared with APFS clones, so the walker can
     #: count the shared space once. Only the bulk reader can tell.
     clones: list[tuple[int, int]] = field(default_factory=list)
+    #: Names of the files whose contents are only online, such as in iCloud.
+    online: list[str] = field(default_factory=list)
     #: Entries that couldn't be read, such as files that vanished mid-scan.
     errors: int = 0
     #: Subfolders skipped because another volume is mounted on them.

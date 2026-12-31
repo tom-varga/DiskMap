@@ -2,7 +2,7 @@
 
 A scan is a zstd-compressed stream of ``marshal``-encoded plain values (strings, ints and the
 arrays' raw bytes, no custom classes): a header, then the folders in chunks, then ``None``, then
-the APFS clone groups, each preceded by its length. The header alone says what was scanned, when, and the totals, so the list
+the APFS clone groups, then the online-only files, each preceded by its length. The header alone says what was scanned, when, and the totals, so the list
 of recent scans reads only that.
 ``marshal`` is fast and, unlike ``pickle``, never runs code while loading. Chunking keeps saving
 and loading from holding a second copy of the whole tree in memory.
@@ -31,6 +31,8 @@ from compression import zstd
 from .tree import Clones, Dir, Tree
 
 FORMAT = 3  # 2: the header has the shown root and the totals; 3: clone groups
+# The online-only files were added without a new number: the header's "online" says they're there,
+# versions before that ignore them, and scans from before that still open.
 _CHUNK = 4096  # folders per marshal record
 _LENGTH = struct.Struct("<I")
 SUFFIX = ".dmscan"
@@ -113,6 +115,7 @@ def _header(tree: Tree) -> dict[str, Any]:
         "hardlink_dupes": tree.hardlink_dupes,
         "entry_errors": tree.entry_errors,
         "cancelled": tree.cancelled,
+        "online": True,
     }
 
 
@@ -173,6 +176,7 @@ def write(tree: Tree, f: BinaryIO) -> None:
                 for c in group
             ],
         )
+        _put(z, [(index[id(d)], sorted(d.online)) for d in tree.dirs() if d.online])
 
 
 def read(f: BinaryIO) -> Tree:
@@ -198,6 +202,8 @@ def read(f: BinaryIO) -> Tree:
             clones = Clones()
             for dir_index, file_index, clone_id, alloc in _get(z):
                 clones.add(dirs[dir_index], file_index, clone_id, alloc)
+            for dir_index, online in _get(z) if header.get("online") else ():
+                dirs[dir_index].online = frozenset(online)
     except (zstd.ZstdError, EOFError, TypeError, IndexError, ValueError) as e:
         raise ValueError(f"not a saved scan: {e}") from e
     if not dirs:
