@@ -468,8 +468,10 @@ The ignore list only changes the map. Scans still read everything.
 ## Checking for updates
 
 Choose **DiskMap ▸ Check for Updates…** to find out whether there's a newer version. If there is,
-DiskMap offers to open its download page. It doesn't install anything itself: quit DiskMap, and put
-the new one in Applications in place of the old one. Your saved scans and settings are kept.
+DiskMap says how to install it and offers to open its download page. It doesn't install anything
+itself: quit DiskMap, and put the new one in Applications in place of the old one. Your saved scans
+and settings are kept. macOS blocks the new one the first time, as it did the first one: see
+[Installing](ABOUT.md#installing).
 
 DiskMap can also check once a day, and say on the home page when there's a new version. The home page
 asks whether you want that the first time. Change your mind with **Check for updates once a day** in

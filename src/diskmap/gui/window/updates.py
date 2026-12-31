@@ -25,7 +25,7 @@ class Updates(WindowBase):
         self._update_timer = QTimer(self, interval=_HOUR_MS)
         self._update_timer.timeout.connect(self._check_if_due)
         self.home.updateChecksChosen.connect(self._choose_update_checks)
-        self.home.downloadRequested.connect(self.open_download_page)
+        self.home.downloadRequested.connect(self.offer_found_update)
 
     def start_update_checks(self) -> None:
         """Begin the daily checks if they're on, or offer them on the home page."""
@@ -100,17 +100,34 @@ class Updates(WindowBase):
                 self, "Check for Updates", f"DiskMap is up to date. You have {__version__}."
             )
         else:
-            answer = QMessageBox.question(
-                self,
-                "Check for Updates",
-                f"DiskMap {latest} is available. You have {__version__}.\n\n"
-                "Open its download page? To update, quit DiskMap and put the new one in "
-                "Applications in its place. Your saved scans and settings are kept.",
-                QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Open,
-                QMessageBox.StandardButton.Open,
-            )
-            if answer == QMessageBox.StandardButton.Open:
-                self.open_download_page()
+            self._offer_update(latest)
+
+    def offer_found_update(self) -> None:
+        """Say how to install the version the home page says is available."""
+        self._offer_update(self.settings.update_found)
+
+    def _offer_update(self, latest: str) -> None:
+        """Say how to install version ``latest``, and offer to open its download page.
+
+        macOS blocks each new download, and its message doesn't say how to get past that, so
+        it's explained here, before DiskMap has been quit.
+        """
+        answer = QMessageBox.question(
+            self,
+            "Check for Updates",
+            f"DiskMap {latest} is available. You have {__version__}.\n\n"
+            "1. Download it, quit DiskMap, and put the new one in Applications in its place. Your "
+            "saved scans and settings are kept.\n\n"
+            "2. Open it. If macOS says it was not opened, click Done, not Move to Trash: Apple "
+            "doesn't check DiskMap, so macOS blocks new downloads of it.\n\n"
+            "3. In System Settings ▸ Privacy & Security, scroll down to the message about DiskMap "
+            "and click Open Anyway.\n\n"
+            "Open the download page? It has these steps too.",
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Open,
+            QMessageBox.StandardButton.Open,
+        )
+        if answer == QMessageBox.StandardButton.Open:
+            self.open_download_page()
 
     def open_download_page(self) -> None:
         """Open the latest release's page in the browser."""

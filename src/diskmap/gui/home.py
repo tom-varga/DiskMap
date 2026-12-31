@@ -288,7 +288,7 @@ class HomePage(QWidget):
     def show_update(self, version: str) -> None:
         """Say that ``version`` can be downloaded."""
         self._asking = False
-        self._show_note(f"DiskMap {version} is available.", "Not Now", "Open Download Page")
+        self._show_note(f"DiskMap {version} is available.", "Not Now", "How to Update…")
 
     def _show_note(self, text: str, no: str, yes: str) -> None:
         self.note_text.setText(text)

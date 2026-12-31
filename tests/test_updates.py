@@ -99,6 +99,7 @@ def test_asking_from_the_menu(qtbot, window, said, opened, monkeypatch):
     assert not window.act_updates.isEnabled()
     qtbot.waitUntil(lambda: bool(opened), timeout=5000)
     assert "DiskMap 1.2.0 is available" in said[0]
+    assert "click Done, not Move to Trash" in said[0] and "Open Anyway" in said[0]
     assert opened == [updates.RELEASES_PAGE] and window.act_updates.isEnabled()
 
     answer(monkeypatch, "v1.1.0")
@@ -133,6 +134,7 @@ def test_nothing_is_asked_until_the_user_says_so(qtbot, window, said, opened, mo
     assert window.home.note_text.text() == "DiskMap 1.2.0 is available."
     assert not said  # the daily check never opens a message
     window.home.note_yes.click()
+    assert "DiskMap 1.2.0 is available" in said[0] and "Open Anyway" in said[0]
     assert opened == [updates.RELEASES_PAGE]
 
 
