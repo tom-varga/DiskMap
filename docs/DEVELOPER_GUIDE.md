@@ -7,9 +7,10 @@ still to come.
 
 ```
 src/diskmap/
-  cli.py            Click: gui / scan / top / volumes / access, and the hidden scan-worker
+  cli.py            Click: gui / scan / top / caches / volumes / access, and the hidden scan-worker
   finder.py         Show in Finder, Open, Move to Trash (one of the three changes ever made)
   clonify.py        Replace Copies with Clones: clonefile, copyfile, renamex_np (another of them)
+  cleanup.py        cleaning caches: checks each on the disk (git for worktrees), then the Trash
   settings.py       Settings: the ignore list, as JSON in Application Support
   units.py          size and count formatting
   layout/
@@ -18,6 +19,7 @@ src/diskmap/
     search.py       Search: names matching a query, done a slice at a time; Matches.lit() (no Qt)
     largest.py      largest_files(): the largest files under a folder, with filters (no Qt)
     kinds.py        kinds of file: rules, KindIndex (totals per folder), KindHighlight (no Qt)
+    caches.py       find_caches(): the tables of known caches, and where each counts (no Qt)
     changes.py      Comparison: what changed since an earlier scan, a slice at a time (no Qt)
   gui/
     __init__.py     run_gui()
@@ -33,6 +35,7 @@ src/diskmap/
       kinds.py        coloring by kind, and lighting up a kind
       compare.py      comparing with an earlier scan
       duplicates.py   finding duplicates, Replace Copies with Clones
+      caches.py       cleaning the caches ticked: check, ask, move
       listing.py      the list panel and what its rows do
     home.py         HomePage: location tiles, Recent Scans, the access banner
     progress.py     ProgressPage: a running scan's counts, folder and Stop button
@@ -45,7 +48,7 @@ src/diskmap/
     find.py         SearchField and Finder: runs a search in slices on the GUI thread
     action_button.py  ActionButton: a native push button that stands for a QAction; short labels
     elided_label.py ElidedLabel: one line that ends in "…" instead of widening the window
-    list_panel.py   ListPanel beside the map: This Folder, Largest, Kinds, Changes, Duplicates
+    list_panel.py   ListPanel beside the map: This Folder, Largest, Kinds, Changes, …
     slices.py       Sliced: runs long work a slice at a time on the GUI thread
     quick_look.py   QuickLook: Finder's preview panel, loaded through PyObjC
     colours.py      one hue per top-level folder, shaded by depth; one color per kind of file
@@ -386,6 +389,23 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   and leaves the copy. The job then rescans the folders involved, so the tree has the clone ids.
 - **Move to Trash is off inside packages** (`kinds.package_of`, `PROTECTED_SUFFIXES`): apps,
   frameworks and libraries such as Photos'. The package itself can still be trashed.
+- **Caches** (`layout/caches.py`, `cleanup.py`): to add a tool, add a `Rule` to `RULES` (a folder
+  in a project) or `HOME` (one at a fixed place), and leave out anything that holds more than a
+  cache.
+  - **A name isn't enough:** a rule names a file inside or beside the folder too. Cargo's builds
+    are known by `.rustc_info.json` with `debug` or `release`, under any name and anywhere. The
+    marker alone matched the published docs of a crate.
+  - **Installed software is skipped** (`_step`): project rules don't apply below dot folders,
+    `Library`, `Applications` or conda environments. An editor extension's `node_modules` looks
+    just like a project's, and nothing would bring it back.
+  - **Worktrees hold work.** `cleanup.why_not` leaves one alone if it's locked, has uncommitted
+    changes, is on a detached commit no branch has, or git can't read it. Git runs with
+    `--no-optional-locks` and without `core.fsmonitor`, so checking writes nothing and runs no
+    program the repository names. DiskMap never runs `git worktree prune`, which would write to
+    the repository and stop Put Back from working.
+  - **Three steps:** the `clean-check` job plans, `_on_finished` asks (the runner must be free to
+    start the next job), and the `clean` job checks each again and moves it. The tree is changed
+    on the GUI thread afterwards.
 - **Opening a block of small items** (`MapView.small_only`, `tm.layout(small_only=n)`): the map
   lays out only the top folder's `n` smallest items, which are exactly the ones merged into its
   small-items block, since the merge takes the smallest after sorting. It's a view of the

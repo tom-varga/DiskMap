@@ -5,8 +5,8 @@ and file uses.
 
 **Status:** complete: v1 and Phase 2 are built (see [the plan](docs/PLAN.md)). Besides the map
 and fast scans, it lists a folder's contents, the largest files and search results beside the
-map, colors by kind of file, compares with earlier scans, finds duplicates, and explains the
-space it couldn't see.
+map, colors by kind of file, compares with earlier scans, finds duplicates, cleans up
+caches (`target`, `node_modules`, coding agents' worktrees), and explains the space it couldn't see.
 
 - **Fast:** a whole Macintosh HD (2.9 million entries) scans in about 12 seconds, reading folders
   with macOS's bulk directory call from 8 threads.
@@ -43,6 +43,7 @@ diskmap scan / --denied           # also list the folders that couldn't be read
 diskmap scan / --admin            # scan as root (asks for your password)
 diskmap top -n 30                 # largest files, from the saved scan
 diskmap top --folders             # folders holding the most in their own files
+diskmap caches ~                  # build folders and caches to clean (--trash asks, then cleans)
 diskmap volumes                   # mounted volumes, used and free
 diskmap history ~/Library         # earlier scans kept of a folder, with how it changed
 diskmap access                    # does this process have Full Disk Access?

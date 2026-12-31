@@ -15,7 +15,8 @@ from typing import BinaryIO
 
 import click
 
-from . import __version__
+from . import __version__, cleanup
+from .layout import caches as known
 from .scan import access, bulk, fallback, store, volumes, walker
 from .scan.tree import Dir, Tree, join
 from .units import fmt_count, fmt_size
@@ -235,6 +236,69 @@ def top(path: str, count: int, folders: bool, rescan: bool, threads: int) -> Non
         )
     for size, p in ranked:
         click.echo(f"{fmt_size(size):>10}  {p}")
+
+
+@main.command()
+@PATH
+@click.option(
+    "--only",
+    type=click.Choice(list(known.GROUPS)),
+    multiple=True,
+    help="Only this group. Give it again for more groups.",
+)
+@click.option("--trash", is_flag=True, help="Move the ones listed to the Trash, after asking.")
+@click.option("--rescan", is_flag=True, help="Scan again instead of using the saved scan.")
+@THREADS
+def caches(path: str, only: tuple[str, ...], trash: bool, rescan: bool, threads: int) -> None:
+    """List caches under PATH that tools make again: target, node_modules, agents' worktrees."""
+    tree = _load_or_scan(path, rescan, threads)
+    found = [c for c in known.find_caches(tree) if not only or c.group in only]
+    if not found:
+        click.echo(f"No caches of {fmt_size(known.MIN_SIZE)} or more in {tree.root.name}.")
+        return
+    for key, (name, _) in known.GROUPS.items():
+        group = [c for c in found if c.group == key]
+        if not group:
+            continue
+        click.echo(f"{fmt_size(known.total(group)):>10}  {name} ({key})")
+        for c in group:
+            when = time.strftime("%Y-%m-%d", time.localtime(c.mtime)) if c.mtime else "—"
+            click.echo(f"{fmt_size(c.size):>10}    {when:<10}  {c.dir.path()}")
+        click.echo()
+    click.echo(f"{fmt_size(known.total(found)):>10}  in all, counting caches in worktrees once")
+    if trash:
+        _trash_caches(tree, found)
+
+
+def _trash_caches(tree: Tree, found: list[known.Cache]) -> None:
+    plan = cleanup.plan(tree, found)
+    if plan.left:
+        click.echo("\nThese stay:")
+        click.echo("\n".join(cleanup.list_left(plan.left, limit=len(plan.left))))
+    if not plan.ready:
+        click.echo("\nNothing to move to the Trash.")
+        return
+    count = fmt_count(len(plan.ready), "folder")
+    click.echo("\nThese go:")
+    for c in plan.ready:
+        click.echo(f"{fmt_size(c.size):>10}  {c.dir.path()}")
+    if any(c.rule is known.WORKTREE for c in plan.ready):
+        click.echo("Files git ignores in the worktrees, such as .env, go with them.")
+    if not click.confirm(f"\nMove {count} to the Trash, to free about {fmt_size(plan.frees)}?"):
+        return
+    outcomes = cleanup.clean(tree, plan.ready)
+    freed = cleanup.forget(tree, outcomes)
+    store.save(tree)
+    moved = [o for o in outcomes if o.reason is None]
+    click.echo(
+        f"Moved {fmt_count(len(moved), 'folder')} to the Trash. "
+        f"Emptying the Trash frees about {fmt_size(freed)}."
+    )
+    failed = [(o.path, o.reason) for o in outcomes if o.reason is not None]
+    if failed:
+        raise click.ClickException(
+            "Some couldn't be moved:\n" + "\n".join(cleanup.list_left(failed, limit=len(failed)))
+        )
 
 
 @main.command()

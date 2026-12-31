@@ -7,6 +7,7 @@ way", which saves real time.
 - **Never modify the user's files.** The app may make only three changes, each after a
   confirmation:
   - Move to Trash, through `finder.trash()`. Tests replace it so they never touch the real Trash.
+    Cleaning caches (`cleanup.py`) goes through it too, after checking each folder on the disk.
   - Free Snapshot Space, through `unseen.thin_snapshots()` (`tmutil thinlocalsnapshots`). It
     removes local Time Machine snapshots, never files. A `conftest.py` guard fails any test that
     would run it for real.

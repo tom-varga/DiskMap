@@ -28,7 +28,7 @@ if TYPE_CHECKING:
         QWidget,
     )
 
-    from ... import clonify
+    from ... import cleanup, clonify
     from ...layout.changes import Comparison
     from ...layout.kinds import KindIndex
     from ...scan import access, unseen, walker
@@ -76,6 +76,7 @@ class WindowBase(QMainWindow):
         _filling: list[Dir] | None
         preview: QuickLook
         _return_to: QWidget | None
+        _clean_plan: cleanup.Plan | None
         _load_failed: bool
         settings: Settings
         _space: unseen.Space | None
@@ -155,6 +156,7 @@ class WindowBase(QMainWindow):
         act_colour_kind: QAction
         act_colour_toggle: QAction
         act_show_list: QAction
+        act_caches: QAction
         act_help: QAction
         act_about: QAction
 
@@ -162,6 +164,10 @@ class WindowBase(QMainWindow):
         # docstring is.
 
         def _apply_view(self) -> None: ...
+
+        def _ask_to_clean(self, plan: cleanup.Plan) -> None: ...
+
+        def _caches_cleaned(self, outcomes: list[cleanup.Outcome]) -> None: ...
 
         def _change_keeping_place(
             self, tree: Tree, change: Callable[[], None], fallback: Dir | None = None

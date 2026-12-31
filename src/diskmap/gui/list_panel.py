@@ -6,6 +6,7 @@
 - **Kinds:** how much of each kind of file a folder holds; choosing one lights it up on the map.
 - **Changes:** what changed since an earlier scan of the same disk or folder.
 - **Duplicates:** groups of identical files found by Item ▸ Find Duplicates.
+- **Caches:** build folders, tools' caches and agents' worktrees, ticked to move to the Trash.
 
 The panel lists one folder (its scope): always the one the map shows. Pointing at a row points the
 file out on the map; double-clicking a row zooms the map into the file's folder.
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QMenu,
+    QPushButton,
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -32,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..layout import changes, kinds
+from ..layout import caches, changes, kinds
 from ..layout.ignore import NOTHING, Ignore
 from ..layout.kinds import KindIndex, Totals, package_of
 from ..layout.largest import FileRef, largest_files
@@ -484,7 +486,7 @@ class ChangesTab(QWidget):
         base = len(scope.parts())
         rows = []
         for e in comparison.entries:
-            if _within(e.dir, scope):
+            if caches.within(e.dir, scope):
                 rows.append(_ChangeRow(e, "/".join(e.dir.parts()[base:])))
         self.changes.addTopLevelItems(rows)
         self.changes.setSortingEnabled(True)
@@ -609,13 +611,135 @@ def _copy_row(c: duplicates.Copy, tree: Tree) -> _CopyRow | None:
     return _CopyRow(c, d, names.index(c.name), package_of(d))
 
 
-def _within(d: Dir, scope: Dir) -> bool:
-    node: Dir | None = d
-    while node is not None:
-        if node is scope:
-            return True
-        node = node.parent
-    return False
+class _CacheRow(QTreeWidgetItem):
+    """One cache, with a box to tick."""
+
+    def __init__(self, cache: caches.Cache, folder: str) -> None:
+        when = time.strftime("%-d %b %Y", time.localtime(cache.mtime)) if cache.mtime > 0 else "—"
+        d = cache.dir
+        super().__init__([cache.label, fmt_size(cache.size), when, folder or "—"])
+        self.cache, self.path = cache, d.path()
+        self.setFlags(self.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        self.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.setToolTip(0, f"{cache.rule.what}: {self.path}")
+        self.setToolTip(3, self.path)
+
+
+class CachesTab(QWidget):
+    """Caches and build folders in the panel's folder, grouped by tool, to tick and clean."""
+
+    #: Move these to the Trash (a list of caches).
+    cleanRequested = Signal(object)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        self.groups = QTreeWidget()
+        self.groups.setHeaderLabels(["Name", "Size", "Last Changed", "In"])
+        self.groups.setUniformRowHeights(True)
+        self.groups.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.groups.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.groups.itemChanged.connect(self._ticks_changed)
+        header = self.groups.header()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in ((0, 230), (1, 70), (2, 95)):
+            header.resizeSection(column, width)
+        self.button = QPushButton()
+        self.button.clicked.connect(lambda: self.cleanRequested.emit(self.ticked()))
+        self._busy = False
+        self._rows: list[_CacheRow] = []
+        #: The paths ticked, in other folders too, so looking inside one row keeps the rest.
+        self._kept: set[str] = set()
+        #: The groups folded away, kept that way when the list is made again.
+        self._folded: set[str] = set()
+        self.groups.itemCollapsed.connect(lambda i: self._folded.add(i.data(0, _GROUP)))
+        self.groups.itemExpanded.connect(lambda i: self._folded.discard(i.data(0, _GROUP)))
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 6, 6, 6)
+        box.addWidget(self.summary)
+        box.addWidget(self.groups, 1)
+        box.addWidget(self.button)
+        self._show_ticked()
+
+    def fill(self, found: list[caches.Cache], scope: Dir, where: str) -> None:
+        """List the caches ``found`` in ``scope`` (named ``where``), keeping the ticks."""
+        self._remember_ticks()
+        base = len(scope.parts())
+        self.groups.blockSignals(True)
+        self.groups.clear()
+        self._rows = []
+        for key, (name, how) in caches.GROUPS.items():
+            members = [c for c in found if c.group == key]
+            if not members:
+                continue
+            head = QTreeWidgetItem([f"{name} ({len(members):,})", fmt_size(caches.total(members))])
+            head.setData(0, _GROUP, key)
+            head.setToolTip(0, how)
+            head.setFlags(
+                head.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate
+            )
+            head.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            font = head.font(0)
+            font.setBold(True)
+            head.setFont(0, font)
+            for c in members:
+                row = _CacheRow(c, "/".join(c.dir.parts()[base:-1]))
+                on = row.path in self._kept
+                row.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+                head.addChild(row)
+                self._rows.append(row)
+            self.groups.addTopLevelItem(head)
+            head.setExpanded(key not in self._folded)
+        self.groups.blockSignals(False)
+        if found:
+            self.summary.setText(
+                f"<b>{fmt_size(caches.total(found))}</b> in {html.escape(where)} that tools can "
+                "make again. Tick what to clean; worktrees with work in them are left alone."
+            )
+        else:
+            self.summary.setText(
+                f"No caches of {fmt_size(caches.MIN_SIZE)} or more in {html.escape(where)}."
+            )
+        self._show_ticked()
+
+    def ticked(self) -> list[caches.Cache]:
+        """Return the caches ticked, of those listed: never one that's out of sight."""
+        return [r.cache for r in self._rows if r.checkState(0) == Qt.CheckState.Checked]
+
+    def _remember_ticks(self) -> None:
+        self._kept -= {r.path for r in self._rows}
+        self._kept |= {r.path for r in self._rows if r.checkState(0) == Qt.CheckState.Checked}
+
+    def set_busy(self, busy: bool) -> None:
+        """Turn the button off while a job runs."""
+        if busy != self._busy:
+            self._busy = busy
+            self._show_ticked()
+
+    def chosen(self) -> _CacheRow | None:
+        """Return the cache in the selected row, if any."""
+        row = self.groups.currentItem()
+        return row if isinstance(row, _CacheRow) and row.isSelected() else None
+
+    def _ticks_changed(self, row: QTreeWidgetItem, column: int) -> None:
+        # A group's box changes too, once, after those of its rows.
+        if column == 0 and row.parent() is None:
+            self._show_ticked()
+
+    def _show_ticked(self) -> None:
+        ticked = self.ticked()
+        self.button.setEnabled(bool(ticked) and not self._busy)
+        self.button.setText(
+            f"Move {fmt_count(len(ticked), 'Folder')} to Trash… ({fmt_size(caches.total(ticked))})"
+            if ticked
+            else "Move to Trash…"
+        )
+
+
+#: Where a group's row in the Caches tab keeps its key.
+_GROUP = Qt.ItemDataRole.UserRole
 
 
 def _spot(entry: changes.Entry) -> tuple[Dir, int]:
@@ -681,6 +805,9 @@ class ListPanel(QWidget):
         self.search_where = ""
         self.changes = ChangesTab()
         self.duplicates = DuplicatesTab()
+        self.caches = CachesTab()
+        #: The caches in the whole scan, once found.
+        self._caches: list[caches.Cache] | None = None
         #: What the last search for duplicates found.
         self.found: duplicates.Duplicates | None = None
         #: The comparison with an earlier scan, and that scan's date, while comparing.
@@ -694,6 +821,7 @@ class ListPanel(QWidget):
         self.tabs.addTab(self.kinds, "Kinds")
         self.tabs.addTab(self.changes, "Changes")
         self.tabs.addTab(self.duplicates, "Duplicates")
+        self.tabs.addTab(self.caches, "Caches")
         self.searching.look_in.currentIndexChanged.connect(
             lambda i: self.searchModeChanged.emit(self.searching.look_in.itemData(i))
         )
@@ -745,6 +873,21 @@ class ListPanel(QWidget):
         copies.customContextMenuRequested.connect(self._copy_context)
         copies.viewport().installEventFilter(self)
         copies.installEventFilter(self)  # the delete key
+        cleanable = self.caches.groups
+        cleanable.itemSelectionChanged.connect(self._cache_chosen)
+        cleanable.setMouseTracking(True)
+        cleanable.itemEntered.connect(
+            lambda row, _c: (
+                self.fileHovered.emit(row.cache.dir, -1) if isinstance(row, _CacheRow) else None
+            )
+        )
+        cleanable.itemDoubleClicked.connect(
+            lambda row, _c: (
+                self.fileOpened.emit(row.cache.dir, -1) if isinstance(row, _CacheRow) else None
+            )
+        )
+        cleanable.customContextMenuRequested.connect(self._cache_context)
+        cleanable.viewport().installEventFilter(self)
         self.changes.earlier.activated.connect(
             lambda i: self.compareRequested.emit(self.changes.earlier.itemData(i))
         )
@@ -792,6 +935,7 @@ class ListPanel(QWidget):
     def set_tree(self, tree: Tree | None, logical: bool, ignore: Ignore) -> None:
         """List from ``tree`` (new or changed), counted as the map counts it."""
         self.tree, self.logical, self.ignore = tree, logical, ignore
+        self._caches = None
         if tree is not None and tree.find(self.scope_path) is None:
             self.scope_path = tree.root.path()  # a new scan, or the folder is gone
         self.refresh()
@@ -861,6 +1005,11 @@ class ListPanel(QWidget):
             self.changes.fill(self.comparison, scope, where, self.since)
         elif self.tabs.currentWidget() is self.duplicates:
             self.duplicates.fill(self.found, self.tree)
+        elif self.tabs.currentWidget() is self.caches:
+            if self._caches is None:
+                self._caches = caches.find_caches(self.tree, self.ignore)
+            inside = [c for c in self._caches if caches.within(c.dir, scope)]
+            self.caches.fill(inside, scope, where)
         else:
             index = self.kind_index
             usable = index is not None and index.done and index.has(scope)
@@ -874,6 +1023,7 @@ class ListPanel(QWidget):
             self.largest.files,
             self.changes.changes,
             self.duplicates.groups,
+            self.caches.groups,
         ):
             rows.blockSignals(True)
             rows.clearSelection()
@@ -961,6 +1111,18 @@ class ListPanel(QWidget):
             return None
         return self.duplicates.copies_of(row), row.copy
 
+    def _cache_chosen(self) -> None:
+        row = self.caches.chosen()
+        if row is not None:
+            self.fileChosen.emit(row.cache.dir, -1)
+
+    def _cache_context(self, pos: QPoint) -> None:
+        rows = self.caches.groups
+        row = rows.itemAt(pos)
+        if isinstance(row, _CacheRow):
+            rows.setCurrentItem(row)
+            self.contextRequested.emit(row.cache.dir, -1, rows.viewport().mapToGlobal(pos))
+
     def _change_chosen(self) -> None:
         entry = self.changes.chosen()
         if entry is not None:
@@ -998,6 +1160,7 @@ class ListPanel(QWidget):
             self.largest.files.viewport(),
             self.changes.changes.viewport(),
             self.duplicates.groups.viewport(),
+            self.caches.groups.viewport(),
         )
         if event.type() == QEvent.Type.Leave and watched in viewports:
             self.fileHovered.emit(None, -1)

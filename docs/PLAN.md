@@ -22,6 +22,9 @@ GitHub Actions (the repository is `tom-varga/DiskMap`). `make dmg` builds `DiskM
   - **The window:** native buttons, and a window that can be made about 820 points narrow.
   - **Under the hood:** the main window split into parts (`gui/window/`), and GUI tests that
     really run off-screen.
+- **Cleaning up caches** (2026-12-27): a Caches tab and `diskmap caches` list what developer tools
+  can make again (Cargo's `target`, `node_modules`, agents' worktrees and more) and move what's
+  chosen to the Trash. Git is asked about each worktree first.
 - **Changes DiskMap may make** are listed in `CLAUDE.md`: Move to Trash, removing local snapshots,
   and replacing duplicate copies with clones, each only after a confirmation.
 

@@ -261,6 +261,35 @@ with nothing left to gain leaves the list.
 DiskMap reads files to compare them; it changes nothing unless you choose Move to Trash or Replace
 Copies with Clones.
 
+## Cleaning up caches
+
+Developer tools leave behind a lot that they can make again: Rust's `target`, `node_modules`,
+Python's virtual environments, downloaded packages, and the worktrees coding agents such as Claude
+Code work in. Choose **View ▸ Caches to Clean Up**, or the **Caches** tab of the list (⌘L), to see
+them all in the folder the map shows, grouped by tool.
+
+- **Tick** what to clean. A group's box ticks everything in it. **Last Changed** helps find what
+  you've stopped using. Nothing is ticked to begin with.
+- **Move … to Trash…** checks each folder on the disk again, then asks, listing any it will leave
+  as they are and why. As always, emptying the Trash is what frees the space.
+- **Only known tools' folders are listed,** of 1 MB or more, and only with a sign that they are
+  what they seem: a `target` with nothing of Cargo's, Maven's or sbt's isn't. Packages that belong
+  to installed software, such as an editor's extensions, aren't listed.
+- **Stop builds first.** Cleaning a folder a build is using makes the build fail. The next build
+  takes longer, since it starts from nothing.
+
+**Worktrees** (in `.claude/worktrees`, `.codex/worktrees` and `.cursor/worktrees`) can hold work, so
+git is asked about each. One is left alone if:
+- it has changes that aren't committed
+- it has commits that are on no branch
+- it's locked, as Claude Code does while a session uses it
+- git can't read it, or isn't installed
+
+The caches inside a worktree are listed too, so you can clean its `target`, usually nearly all of
+it, and keep the worktree. When a whole worktree goes, its branch and commits stay in the
+repository, but files git ignores, such as `.env`, go with it. Git keeps listing the worktree until
+you run `git worktree prune` in the repository; do that once you're sure you won't put it back.
+
 ## Doing something with an item
 
 Select a block, then use the **Item** menu or right-click it:
@@ -421,6 +450,8 @@ diskmap scan / --denied           # also list the folders that couldn't be read
 diskmap scan / --admin            # scan as an administrator (asks for the password)
 diskmap top -n 30                 # the 30 largest files, from the saved scan
 diskmap top --folders             # folders holding the most in their own files
+diskmap caches ~                  # build folders and caches that can be cleaned
+diskmap caches ~ --only rust --trash  # move Rust's to the Trash, after asking
 diskmap volumes                   # connected disks, used and free
 diskmap history                   # the saved scan of the startup disk, and the earlier ones kept
 diskmap access                    # does Terminal have Full Disk Access?

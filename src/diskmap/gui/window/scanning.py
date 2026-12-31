@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from ... import clonify
+from ... import cleanup, clonify
 from ...scan import access, store, unseen, volumes, walker
 from ...scan.duplicates import DuplicateFinder, Duplicates
 from ...scan.tree import Dir, Tree
@@ -211,6 +211,13 @@ class Scanning(WindowBase):
             outcomes, fresh = cast(tuple[list[clonify.Outcome], list[tuple[str, Tree]]], payload)
             self._clones_done(outcomes, fresh)
             return
+        if job_id == "clean-check":
+            assert isinstance(payload, cleanup.Plan)
+            self._clean_plan = payload  # asked about once the runner is free: see _on_finished
+            return
+        if job_id == "clean":
+            self._caches_cleaned(cast(list[cleanup.Outcome], payload))
+            return
         if job_id == "duplicates":
             assert isinstance(payload, Duplicates)
             self._duplicates_found(payload)
@@ -256,7 +263,10 @@ class Scanning(WindowBase):
             self._save()
         # After a save, freeing snapshot space or finding duplicates, the status bar still says
         # what happened; just keep the summary up to date.
-        self.show_summary(show=job_id not in ("save", "thin", "duplicates", "clones"))
+        self.show_summary(show=job_id not in ("save", "thin", "duplicates", "clones", "clean"))
+        plan, self._clean_plan = self._clean_plan, None
+        if plan is not None:
+            self._ask_to_clean(plan)
 
     def show_tree(self, tree: Tree) -> None:
         """Show a scan's result."""

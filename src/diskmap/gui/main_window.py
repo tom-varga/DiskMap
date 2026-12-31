@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__ as APP_VERSION
-from .. import finder
+from .. import cleanup, finder
 from ..layout import ignore
 from ..layout import treemap as tm
 from ..layout.changes import Comparison
@@ -59,6 +59,7 @@ from .progress import ProgressPage
 from .quick_look import QuickLook
 from .slices import Sliced
 from .window.base import LOCKED_TEXT, WAITING_FOR_PASSWORD
+from .window.caches import CleaningCaches
 from .window.compare import Comparing
 from .window.duplicates import DuplicatesParts
 from .window.item_actions import ItemActions, _package_holding
@@ -83,6 +84,7 @@ class MainWindow(
     ItemActions,
     Space,
     DuplicatesParts,
+    CleaningCaches,
     Comparing,
     Searching,
     Kinds,
@@ -115,6 +117,8 @@ class MainWindow(
         self.preview = QuickLook()
         self._return_to: QWidget | None = None
         self._load_failed = False
+        #: What cleaning the caches ticked would do, once checked, until it's been asked about.
+        self._clean_plan: cleanup.Plan | None = None
         self.settings = Settings.load()
         self._space: unseen.Space | None = None
         self._dialog: QDialog | None = None
@@ -198,6 +202,7 @@ class MainWindow(
         self.panel.set_search_scope(self.settings.search_scope)
         self.panel.searchModeChanged.connect(self._search_scope_changed)
         self.panel.clonesRequested.connect(self.replace_with_clones)
+        self.panel.caches.cleanRequested.connect(self.clean_caches)
         #: Comparing with an earlier scan: the comparison, that scan (kept while comparing, to
         #: compare again after a change), its path and date, and the work in slices.
         self.comparison: Comparison | None = None
@@ -354,11 +359,12 @@ class MainWindow(
         self.act_show_list.setIconText("List")  # the button's label; the menu keeps "Show List"
         self.act_show_list.setChecked(self.settings.show_list)
         self.panel.setVisible(self.settings.show_list)
+        self.act_caches = a("Caches to Clean Up", None, self.show_caches)
         view = self._menu("&View", [self.act_logical, self.act_hide_ignored, None])
         colour_by = view.addMenu("Color By")
         colour_by.addActions([self.act_colour_folder, self.act_colour_kind])
         view.addSeparator()
-        view.addActions([self.act_show_list, self.act_unseen])
+        view.addActions([self.act_show_list, self.act_caches, self.act_unseen])
         view.addSeparator()
         view.addAction(self.act_settings)
 
@@ -416,11 +422,13 @@ class MainWindow(
             (self.act_logical, on_map),
             (self.act_hide_ignored, on_map),
             (self.act_unseen, on_map and self._space is not None),
+            (self.act_caches, on_map),
             (self.act_find, on_map),
             (self.act_find_next, on_map and bool(self.finder.query)),
             (self.act_find_previous, on_map and bool(self.finder.query)),
         ):
             act.setEnabled(on)
+        self.panel.caches.set_busy(busy)
         self.locked_button.setVisible(have and bool(self._locked))
         n = len(self._locked)
         set_short_text(self.act_admin_locked, f"Scan {n:,} Locked" if n else "Scan Locked")
