@@ -61,6 +61,7 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
         window.open_path(path)
     else:
         window.go_home()
+    window.start_update_checks()
     if not owns_app:
         return 0
     code = int(app.exec())

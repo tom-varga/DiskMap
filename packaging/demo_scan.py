@@ -152,7 +152,7 @@ def main(out: Path) -> None:
     tree = Tree(root=root, real_root=ROOT, scanned_at=float(now), elapsed=9.0)
     tree.add_totals()
     store.save(tree, keep_earlier=False)
-    Settings(colour_by="kind", show_list=True).save()
+    Settings(colour_by="kind", show_list=True, update_checks="off").save()
     print(f"Saved {tree.root.count:,} pretend files, {tree.root.size / GB:.0f} GB, in {out}")
 
 

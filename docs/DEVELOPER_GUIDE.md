@@ -12,6 +12,7 @@ src/diskmap/
   clonify.py        Replace Copies with Clones: clonefile, copyfile, renamex_np (another of them)
   cleanup.py        cleaning caches: checks each on the disk (git for worktrees), then the Trash
   settings.py       Settings: the ignore list, as JSON in Application Support
+  updates.py        whether there's a newer release: what to ask GitHub, reading its answer
   units.py          size and count formatting
   layout/
     treemap.py      squarified layout with title strips, detail limit, hit testing (no Qt)
@@ -36,6 +37,7 @@ src/diskmap/
       compare.py      comparing with an earlier scan
       duplicates.py   finding duplicates, Replace Copies with Clones
       caches.py       cleaning the caches ticked: check, ask, move
+      updates.py      Check for Updates, and the daily check if it's on
       listing.py      the list panel and what its rows do
     home.py         HomePage: location tiles, Recent Scans, the access banner
     progress.py     ProgressPage: a running scan's counts, folder and Stop button
@@ -229,6 +231,10 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   shown root and the totals. A location tile says when it was last scanned, by matching
   `scan_target(path)` against those headers.
 - **Remove deletes DiskMap's saved scan file** and nothing else.
+- **Checking for updates** runs `curl`, since the packaged Python has no certificates of its own.
+  Only `tag_name` is read from the answer, and the download page's address is fixed in `updates.py`.
+  The daily check runs only if `Settings.update_checks` is "on". `run_gui` starts it, not
+  `MainWindow`, and `conftest.py` replaces the command, so tests never go online.
 
 ## Interaction
 

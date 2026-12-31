@@ -70,6 +70,7 @@ from .window.navigation import Navigation
 from .window.scanning import Scanning
 from .window.search import Searching
 from .window.space import Space
+from .window.updates import Updates
 
 log = logging.getLogger("diskmap.gui")
 
@@ -90,6 +91,7 @@ class MainWindow(
     Searching,
     Kinds,
     Listing,
+    Updates,
 ):
     """The home page, a scan in progress, or a scan's map, with the menus for all three."""
 
@@ -374,7 +376,11 @@ class MainWindow(
         self.act_help = a("DiskMap Help", QKeySequence.StandardKey.HelpContents, self.show_help)
         self.act_about = a("About DiskMap", None, self.show_about)
         self.act_about.setMenuRole(QAction.MenuRole.AboutRole)
-        self._menu("&Help", [self.act_help, self.act_about])
+        self.act_updates = a("Check for Updates…", None, self.check_for_updates)
+        # In the app menu, under About, as in other Mac apps.
+        self.act_updates.setMenuRole(QAction.MenuRole.ApplicationSpecificRole)
+        self._menu("&Help", [self.act_help, self.act_updates, self.act_about])
+        self._build_updates()
         self._update_actions()
 
     def _menu(self, name: str, actions: list[QAction | None]) -> QMenu:
@@ -563,6 +569,7 @@ class MainWindow(
         settings.save()
         self.act_hide_ignored.setChecked(settings.hide_ignored)
         self._apply_view()
+        self._follow_update_setting()
 
     def _toggle_hide_ignored(self, checked: bool) -> None:
         self.settings.hide_ignored = checked

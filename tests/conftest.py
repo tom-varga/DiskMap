@@ -52,6 +52,14 @@ def _no_icloud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_update_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the tests off the network."""
+    from diskmap import updates
+
+    monkeypatch.setattr(updates, "COMMAND", ("/usr/bin/false",))
+
+
+@pytest.fixture(autouse=True)
 def _no_modals(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unexpected modal wedges the offscreen event loop forever."""
     from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox

@@ -26,6 +26,7 @@ and after it asks you:
 - [What the sizes mean](#what-the-sizes-mean)
 - [Seeing everything](#seeing-everything)
 - [The ignore list](#the-ignore-list)
+- [Checking for updates](#checking-for-updates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [The command line](#the-command-line)
 - [Where things are kept](#where-things-are-kept)
@@ -435,6 +436,20 @@ still matches the disk.
 - **View ▸ Leave Out Ignored Items** switches the list off and on, without forgetting it.
 
 The ignore list only changes the map. Scans still read everything.
+
+## Checking for updates
+
+Choose **DiskMap ▸ Check for Updates…** to find out whether there's a newer version. If there is,
+DiskMap offers to open its download page. It doesn't install anything itself: quit DiskMap, and put
+the new one in Applications in place of the old one. Your saved scans and settings are kept.
+
+DiskMap can also check once a day, and say on the home page when there's a new version. The home page
+asks whether you want that the first time. Change your mind with **Check for updates once a day** in
+**Settings…** (⌘,).
+
+**What's sent:** checking asks GitHub, where DiskMap is published, for the latest version number.
+GitHub sees your internet address, as it does when you visit its website. Nothing about you, your Mac
+or your files is sent. DiskMap doesn't go online for anything else.
 
 ## Keyboard shortcuts
 

@@ -37,6 +37,11 @@ class Settings:
     #: Where a search looks: "everywhere", "below" (the folder shown and in it), or "here" (only
     #: directly in the folder shown).
     search_scope: str = "below"
+    #: Check for a newer version once a day: "on", "off", or "ask" until the user has chosen.
+    update_checks: str = "ask"
+    #: When GitHub last answered (0: never), and the newer version it told of, or "".
+    update_checked_at: float = 0.0
+    update_found: str = ""
 
     @classmethod
     def load(cls) -> Settings:
@@ -72,6 +77,15 @@ class Settings:
             scope = data.get("search_scope")
             if scope in ("everywhere", "below", "here"):
                 s.search_scope = scope
+            checks = data.get("update_checks")
+            if checks in ("on", "off"):
+                s.update_checks = checks
+            checked_at = data.get("update_checked_at")
+            if isinstance(checked_at, int | float) and not isinstance(checked_at, bool):
+                s.update_checked_at = float(checked_at)
+            found = data.get("update_found")
+            if isinstance(found, str):
+                s.update_found = found
             width = data.get("list_width")
             if isinstance(width, int) and not isinstance(width, bool):
                 s.list_width = width

@@ -150,6 +150,7 @@ class WindowBase(QMainWindow):
         act_trash: QAction
         act_find_duplicates: QAction
         act_logical: QAction
+        act_updates: QAction
         act_hide_ignored: QAction
         act_unseen: QAction
         act_settings: QAction

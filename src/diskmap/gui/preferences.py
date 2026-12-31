@@ -1,4 +1,4 @@
-"""The Settings window: the ignore list, and whether earlier scans are kept."""
+"""The Settings window: the ignore list, keeping earlier scans, and checking for updates."""
 
 from __future__ import annotations
 
@@ -68,6 +68,11 @@ class PreferencesDialog(QDialog):
             "the ones kept so far."
         )
         self.keep_earlier.setChecked(settings.keep_earlier_scans)
+        self.update_checks = QCheckBox("Check for updates once a day")
+        self.update_checks.setToolTip(
+            "Asks GitHub for the latest version number. Nothing about you or your files is sent."
+        )
+        self.update_checks.setChecked(settings.update_checks == "on")
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -79,6 +84,7 @@ class PreferencesDialog(QDialog):
         box.addLayout(row)
         box.addWidget(self.hide_ignored)
         box.addWidget(self.keep_earlier)
+        box.addWidget(self.update_checks)
         box.addWidget(buttons)
         self._update()
 
@@ -102,11 +108,15 @@ class PreferencesDialog(QDialog):
 
     def result_settings(self) -> Settings:
         """Return the settings as edited."""
+        checks = "on" if self.update_checks.isChecked() else "off"
+        if checks == "off" and self._settings.update_checks == "ask":
+            checks = "ask"  # left alone: the home page still asks
         return replace(
             self._settings,
             ignore=self.ignore_list(),
             hide_ignored=self.hide_ignored.isChecked(),
             keep_earlier_scans=self.keep_earlier.isChecked(),
+            update_checks=checks,
         )
 
     def _update(self) -> None:

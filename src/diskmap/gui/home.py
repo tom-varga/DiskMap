@@ -112,6 +112,10 @@ class HomePage(QWidget):
     rescanRequested = Signal(str)
     #: Ask for a folder to scan.
     newScanRequested = Signal()
+    #: The user answered whether to check for updates every day (a bool).
+    updateChecksChosen = Signal(bool)
+    #: Open the page to download a newer version from.
+    downloadRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -119,7 +123,7 @@ class HomePage(QWidget):
             self,
             "#tile { border: 1px solid palette(mid); border-radius: 8px; }"
             "#tile:hover { background: palette(midlight); }"
-            "#banner { border-radius: 8px; background: palette(alternate-base); }",
+            "#banner, #note { border-radius: 8px; background: palette(alternate-base); }",
         )
         self.banner = QFrame()
         self.banner.setObjectName("banner")
@@ -142,6 +146,23 @@ class HomePage(QWidget):
         top.addWidget(self.banner, 1)
         top.addSpacing(12)
         top.addWidget(self.new_scan, 0, Qt.AlignmentFlag.AlignTop)
+
+        # A quiet line about updates: whether to check for them, or that there's a new version.
+        self.note = QFrame()
+        self.note.setObjectName("note")
+        self.note_text = QLabel()
+        self.note_text.setWordWrap(True)
+        self.note_no = QPushButton()
+        self.note_no.clicked.connect(lambda: self._answer_note(False))
+        self.note_yes = QPushButton()
+        self.note_yes.clicked.connect(lambda: self._answer_note(True))
+        note_row = QHBoxLayout(self.note)
+        note_row.setContentsMargins(14, 8, 14, 8)
+        note_row.addWidget(self.note_text, 1)
+        note_row.addWidget(self.note_no)
+        note_row.addWidget(self.note_yes)
+        self._asking = False
+        self.note.hide()
 
         self.locations = QGridLayout()
         self.locations.setSpacing(10)
@@ -193,6 +214,7 @@ class HomePage(QWidget):
         page = QVBoxLayout(self)
         page.setContentsMargins(20, 16, 20, 16)
         page.addLayout(top)
+        page.addWidget(self.note)
         page.addSpacing(14)
         page.addLayout(body, 1)
         #: Bytes left in the user's iCloud plan, once macOS has said (None: not known).
@@ -200,6 +222,38 @@ class HomePage(QWidget):
         self._quota = QProcess(self)
         self._quota.finished.connect(self._read_quota)
         self.refresh()
+
+    def ask_about_updates(self) -> None:
+        """Offer to check for updates every day."""
+        self._asking = True
+        self._show_note(
+            "Check for updates once a day? DiskMap asks GitHub for the latest version number, and "
+            "sends nothing about you or your files.",
+            "No Thanks",
+            "Check Daily",
+        )
+
+    def show_update(self, version: str) -> None:
+        """Say that ``version`` can be downloaded."""
+        self._asking = False
+        self._show_note(f"DiskMap {version} is available.", "Not Now", "Open Download Page")
+
+    def _show_note(self, text: str, no: str, yes: str) -> None:
+        self.note_text.setText(text)
+        self.note_no.setText(no)
+        self.note_yes.setText(yes)
+        self.note.show()
+
+    def hide_note(self) -> None:
+        """Take the line about updates away."""
+        self.note.hide()
+
+    def _answer_note(self, yes: bool) -> None:
+        self.hide_note()
+        if self._asking:
+            self.updateChecksChosen.emit(yes)
+        elif yes:
+            self.downloadRequested.emit()
 
     def refresh(self) -> None:
         """Re-read the mounted disks, saved scans and access."""
