@@ -263,7 +263,10 @@ class Scanning(WindowBase):
             self._save()
         # After a save, freeing snapshot space or finding duplicates, the status bar still says
         # what happened; just keep the summary up to date.
-        self.show_summary(show=job_id not in ("save", "thin", "duplicates", "clones", "clean"))
+        # The same goes for loading a scan to compare with: the comparison may be ready already.
+        comparing = job_id == "compare-load" and status != STATUS_ERROR
+        keep = comparing or job_id in ("save", "thin", "duplicates", "clones", "clean")
+        self.show_summary(show=not keep)
         plan, self._clean_plan = self._clean_plan, None
         if plan is not None:
             self._ask_to_clean(plan)

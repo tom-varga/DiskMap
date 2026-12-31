@@ -142,6 +142,21 @@ def compare(qtbot, w: MainWindow) -> None:
 
 
 @pytest.mark.gui
+def test_a_quick_comparison_stays_in_the_status_bar(qtbot, window: MainWindow, monkeypatch):
+    """The comparison can be ready before the job that loaded the earlier scan has finished."""
+
+    def at_once(step, done):
+        while not step():
+            pass
+        done()
+
+    monkeypatch.setattr(window._compare_work, "start", at_once)
+    compare(qtbot, window)
+    qtbot.waitUntil(lambda: not window.runner.is_running(), timeout=10_000)
+    assert window.info.text().startswith("Since ")
+
+
+@pytest.mark.gui
 def test_comparing_in_the_window(qtbot, window: MainWindow, sample: Path):
     combo = window.panel.changes.earlier
     assert combo.count() == 2 and combo.itemText(0) == "Don't compare"
