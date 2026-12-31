@@ -7,6 +7,8 @@ stays cheap.
 from __future__ import annotations
 
 import logging
+import os
+import signal
 import sys
 
 from .. import __version__
@@ -21,9 +23,15 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
     """Start the Qt application, showing the map of ``path``, or the home page without one.
 
     Returns:
-        The event loop's exit code. If a QApplication already exists (as under pytest-qt), the
-        loop isn't started and 0 is returned.
+        The event loop's exit code: 0 however the app was closed, by a signal too. If a
+        QApplication already exists (as under pytest-qt), the loop isn't started and 0 is returned.
     """
+    # Until Qt can quit properly, Ctrl-C just ends the process: KeyboardInterrupt in the middle of
+    # importing PySide6 crashes it.
+    interrupt = signal.getsignal(signal.SIGINT)
+    if interrupt == signal.default_int_handler:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+
     from ..scan.store import make_private
 
     make_private()
@@ -38,6 +46,12 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
     app = QApplication(argv if argv is not None else sys.argv) if existing is None else existing
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
+    if owns_app:
+        from .signals import QuitSignals
+
+        signals = QuitSignals(app)
+    else:
+        signal.signal(signal.SIGINT, interrupt)
 
     from .main_window import MainWindow
 
@@ -47,7 +61,16 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
         window.open_path(path)
     else:
         window.go_home()
-    return int(app.exec()) if owns_app else 0
+    if not owns_app:
+        return 0
+    code = int(app.exec())
+    if not window.stop_work():
+        # Returning would wait for the job, however long it takes: Qt's thread pool does.
+        log.warning("quitting without waiting any longer for the running job")
+        logging.shutdown()
+        os._exit(code)
+    signals.ignore()
+    return code
 
 
 def _name_menu_bar() -> None:

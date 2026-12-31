@@ -15,8 +15,8 @@ dependencies = [
 ]
 
 [project.scripts]
-diskmap = "diskmap.cli:main"
-dmap = "diskmap.cli:main"
+diskmap = "diskmap.__main__:main"
+dmap = "diskmap.__main__:main"
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]

@@ -7,6 +7,8 @@
 #   main gui ~/Library   # the app, showing a folder
 #   main scan ~/Library  # any other diskmap command
 #
+# Quit it from the app, or with Ctrl-C or `kill` here: they all close it properly.
+#
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

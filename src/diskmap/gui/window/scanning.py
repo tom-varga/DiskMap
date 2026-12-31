@@ -23,8 +23,12 @@ from .base import WAITING_FOR_PASSWORD, WindowBase
 
 log = logging.getLogger("diskmap.gui")
 
+#: How long quitting waits for the running job to stop.
+QUIT_WAIT_MS = 10_000
+
 
 def _scan_job(ctx: JobContext, scanner: walker.Scanner, keep_earlier: bool) -> Tree:
+    ctx.on_cancel(scanner.cancel)
     tree = scanner.run()
     if not tree.cancelled:
         store.save(tree, keep_earlier=keep_earlier)
@@ -32,6 +36,7 @@ def _scan_job(ctx: JobContext, scanner: walker.Scanner, keep_earlier: bool) -> T
 
 
 def _admin_job(ctx: JobContext, scan: access.AdminScan, keep_earlier: bool) -> Tree:
+    ctx.on_cancel(scan.cancel)
     tree = scan.run()
     if not tree.cancelled:
         store.save(tree, keep_earlier=keep_earlier)
@@ -39,6 +44,7 @@ def _admin_job(ctx: JobContext, scan: access.AdminScan, keep_earlier: bool) -> T
 
 
 def _admin_folders_job(ctx: JobContext, scan: access.AdminFolderScan) -> list[Tree] | None:
+    ctx.on_cancel(scan.cancel)
     return scan.run()
 
 
@@ -53,7 +59,9 @@ def _load_job(ctx: JobContext, path: Path) -> Tree | None:
 def _folder_job(ctx: JobContext, real: str, display: str) -> Tree:
     # Only the reading happens here; the tree is changed on the GUI thread, which is the one
     # that reads it to draw the map.
-    return walker.Scanner(real, display_root=display).run()
+    scanner = walker.Scanner(real, display_root=display)
+    ctx.on_cancel(scanner.cancel)
+    return scanner.run()
 
 
 def _save_job(ctx: JobContext, tree: Tree) -> None:
@@ -144,6 +152,20 @@ class Scanning(WindowBase):
         if self._scanner is not None:
             self._scanner.cancel()
             self.progress.stopping()
+
+    def stop_work(self) -> bool:
+        """Stop the running job, if any, because the app is quitting; wait for it to end.
+
+        Nothing is shown or saved for a job stopped here, but one that's saving a scan, or
+        replacing a copy with a clone, finishes that first.
+
+        Returns:
+            False if it's still running after ``QUIT_WAIT_MS``: an admin scan at its password prompt,
+            say.
+        """
+        self.hide()
+        self.runner.cancel()
+        return self.runner.wait_for_done(QUIT_WAIT_MS)
 
     def _scan(self) -> None:
         assert self._target is not None

@@ -21,6 +21,7 @@ src/diskmap/
     changes.py      Comparison: what changed since an earlier scan, a slice at a time (no Qt)
   gui/
     __init__.py     run_gui()
+    signals.py      QuitSignals: Ctrl-C, `kill` and a closed terminal quit the app properly
     main_window.py  MainWindow: put together from window/; makes the pages, menus and status bar
     window/         the main window's parts, one class per job, each a WindowBase:
       base.py         WindowBase: the shared state and cross-part methods, for the type checker
@@ -310,6 +311,13 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   flag on the worker thread, just before emitting `finished`, so for a moment it looked idle while
   the job's result was still queued. Anything waiting for idle (tests, and a second job started
   in that gap) saw the old state.
+- **An idle Qt event loop never runs Python's signal handlers,** so Ctrl-C did nothing, then raised
+  `KeyboardInterrupt` in whichever slot ran next. `QuitSignals` has Python write signals to a
+  socket that Qt watches (`signal.set_wakeup_fd`), which needs no timer.
+- **Qt's thread pool waits for its job when it's destroyed,** so closing the window during a scan
+  left the app running, unseen, until the scan ended. `run_gui()` calls `stop_work()` after the
+  event loop: it cancels the job, waits up to 10 seconds, then exits regardless. A job that starts
+  something with a `cancel()` of its own must pass it to `ctx.on_cancel()`, or quitting is slow.
 - **Python's garbage collector is paused while a job runs.** It runs on whichever thread
   allocates; on the worker thread it could traverse a Qt object the GUI thread was deleting, and
   crash in `SbkObject_tp_traverse`. `JobRunner` turns it back on in `_job_finished`.

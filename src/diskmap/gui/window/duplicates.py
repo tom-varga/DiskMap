@@ -19,6 +19,7 @@ from .base import WindowBase
 
 
 def _duplicates_job(ctx: JobContext, finder: DuplicateFinder) -> Duplicates:
+    ctx.on_cancel(finder.cancel)
     return finder.run()
 
 
@@ -27,7 +28,11 @@ def _clones_job(
 ) -> tuple[list[clonify.Outcome], list[tuple[str, Tree]]]:
     outcomes = clonify.replace_copies(keep, copies, lambda: ctx.cancelled)
     # Scan the folders again, so the map knows the copies now share their space.
-    fresh = [(shown, walker.Scanner(real, display_root=shown).run()) for shown, real in folders]
+    fresh = []
+    for shown, real in folders:
+        scanner = walker.Scanner(real, display_root=shown)
+        ctx.on_cancel(scanner.cancel)
+        fresh.append((shown, scanner.run()))
     return outcomes, fresh
 
 

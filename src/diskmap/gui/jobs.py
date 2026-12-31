@@ -27,10 +27,24 @@ class CancelToken:
 
     def __init__(self) -> None:
         self._event = threading.Event()
+        self._lock = threading.Lock()
+        self._callbacks: list[Callable[[], None]] = []
 
     def cancel(self) -> None:
         """Request cancellation; the job stops at its next ``check_cancel()``."""
-        self._event.set()
+        with self._lock:
+            self._event.set()
+            callbacks, self._callbacks = self._callbacks, []
+        for callback in callbacks:
+            callback()
+
+    def on_cancel(self, callback: Callable[[], None]) -> None:
+        """Call ``callback`` on cancellation, or now if it was already requested."""
+        with self._lock:
+            if not self._event.is_set():
+                self._callbacks.append(callback)
+                return
+        callback()
 
     @property
     def cancelled(self) -> bool:
@@ -54,6 +68,13 @@ class JobContext:
     def cancelled(self) -> bool:
         """True once the user asked to cancel; for jobs that stop cleanly on their own."""
         return self._token.cancelled
+
+    def on_cancel(self, callback: Callable[[], None]) -> None:
+        """Call ``callback`` when the job is cancelled, to stop work with a ``cancel()`` of its own.
+
+        It's called on the GUI thread, or here and now if the job is already cancelled.
+        """
+        self._token.on_cancel(callback)
 
     def check_cancel(self) -> None:
         """Stop the job here if cancellation was requested.
