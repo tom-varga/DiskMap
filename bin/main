@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#
+# Run DiskMap from this checkout: the first thing to try. `uv run` installs what's missing or
+# out of date first. Needs only uv; with direnv (see .envrc), it's `main` from anywhere here.
+#
+#   main                 # the app, on its home page
+#   main gui ~/Library   # the app, showing a folder
+#   main scan ~/Library  # any other diskmap command
+#
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# --project rather than cd, so relative paths still mean what they say.
+exec uv run --project "$root" diskmap "${@:-gui}"

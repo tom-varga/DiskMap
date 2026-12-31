@@ -66,9 +66,24 @@ packaging/
   diskmap.spec      PyInstaller spec
   make_icon.py      draws AppIcon.icns (committed; rerun only to change the design)
   make_cert.sh      the local code-signing identity (`make cert`)
+bin/main            runs the app from the checkout, installing what it needs first
+nix/                an optional dev shell, loaded by .envrc
 spikes/             the benchmark scripts from planning
 tests/              helpers.py builds trees and has a plain-lstat reference to compare with
 ```
+
+## Optional: direnv and Nix
+
+uv and `make` are all you need, and CI uses neither direnv nor Nix. If you use direnv, run
+`direnv allow` once, and again whenever `.envrc` changes. From then on, entering the repo:
+
+- **puts `bin/` on your PATH,** so `main` opens the app. `main scan ~/Library` and so on run any
+  other `diskmap` command. Without direnv, run it as `bin/main`.
+- **puts `.venv/bin` on your PATH,** so `diskmap`, `pytest` and `ruff` work by name.
+- **loads the shell in `nix/flake.nix`,** if you have Nix: uv, make and git. It's for Apple chips
+  only, since nixpkgs has dropped Intel Macs. `nix develop ./nix` loads it without direnv.
+
+Python still comes from uv, not Nix, because `make app` bundles it into the app.
 
 ## How a scan works
 

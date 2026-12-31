@@ -60,6 +60,9 @@ make dmg     # package it as a .dmg in dist/ (ARCH=x86_64 for Intel Macs)
 make cert    # once per Mac: the signing identity that keeps Full Disk Access across rebuilds
 ```
 
+`bin/main` installs what's needed and opens the app. There's also an
+[optional direnv and Nix setup](docs/DEVELOPER_GUIDE.md#optional-direnv-and-nix).
+
 ## License
 
 [MIT](LICENSE). The app includes Qt and PySide6, under the LGPL, and other open-source software:
