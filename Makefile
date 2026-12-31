@@ -20,7 +20,7 @@ SIGN_KEYCHAIN := $(SIGN_DIR)/signing.keychain-db
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install test lint fmt fmt-check type ci hooks cert app dmg clean
+.PHONY: help install test lint fmt fmt-check type ci hooks cert app dmg demo clean
 
 help:
 	@echo "diskmap developer targets (run 'uv sync' first):"
@@ -36,6 +36,7 @@ help:
 	@echo "  make app         - build the standalone macOS app (dist/DiskMap.app)"
 	@echo "  make dmg         - package the app as a drag-to-install .dmg"
 	@echo "                     (add ARCH=x86_64 to app or dmg for Intel Macs)"
+	@echo "  make demo        - open DiskMap on a pretend disk, for screenshots"
 	@echo "  make clean       - remove caches and build artifacts"
 
 install:  ## Sync the venv with pyproject (including dev tools)
@@ -87,6 +88,10 @@ dmg: app  ## Package the app as a drag-to-install .dmg (dist/DiskMap-*.dmg)
 		"$(DIST)/.dmg-staging" "$(DMG)"
 	rm -rf "$(DIST)/.dmg-staging"
 	@echo "\nCreated $(DMG)"
+
+demo:  ## Open the installed app on a pretend disk with made-up names, for taking screenshots
+	$(UV) python packaging/demo_scan.py build/demo
+	open -n -a "/Applications/$(APP_NAME).app" --env DISKMAP_SUPPORT_DIR="$(CURDIR)/build/demo"
 
 clean:  ## Remove caches and build artifacts
 	rm -rf .pytest_cache .ruff_cache .mypy_cache dist build

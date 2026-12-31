@@ -3,6 +3,8 @@
 See where disk space goes, as a zoomable map of nested blocks sized by how much space each folder
 and file uses.
 
+![A map of a disk: nested blocks sized by the space they use, colored by kind of file](docs/images/map.png)
+
 **Status:** complete: v1 and Phase 2 are built (see [the plan](docs/PLAN.md)). Besides the map
 and fast scans, it lists a folder's contents, the largest files and search results beside the
 map, colors by kind of file, compares with earlier scans, finds duplicates, cleans up
@@ -15,6 +17,10 @@ caches (`target`, `node_modules`, coding agents' worktrees), and explains the sp
 - **Can see more:** with Full Disk Access, or with an admin scan as root.
 - **Never changes your files on its own:** only Move to Trash, removing local Time Machine
   snapshots, and replacing duplicate copies with clones, each when you ask and after it asks.
+
+![The same map with the list of the largest files beside it](docs/images/largest.png)
+
+*A made-up disk: `make demo` opens it.*
 
 👋 **[About and installing](docs/ABOUT.md)** · 📖 **[User Guide](docs/USER_GUIDE.md)** ·
 🛠 [Developer Guide](docs/DEVELOPER_GUIDE.md) · 📐 [Plan](docs/PLAN.md)
