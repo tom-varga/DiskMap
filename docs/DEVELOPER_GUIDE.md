@@ -326,6 +326,10 @@ The status bar only shows with the map. The Go, Item and View actions only work 
     below `TWO_COLUMNS`, and its banner text wraps from 200 points.
   - **A `QStackedWidget` is as wide as its widest page,** shown or not: the home page alone kept
     the map's window over 1,000 points.
+- **The menu bar's name comes from the bundle, not from Qt.** Run from a checkout, the program is
+  Python, so the menu bar said "python" whatever `setApplicationName` was given. `_name_menu_bar`
+  sets `CFBundleName` in the running bundle's info, before the `QApplication` is made. The
+  process itself is still called "python" outside the packaged app.
 - **`QAction.triggered` passes `checked`** (False) to its slot. A slot with a default argument,
   such as `find_next(step=1)`, gets `step=False` and does nothing. Connect through a `lambda`.
 - **Searching names:** each folder's file names are one NUL-joined string, so one regular

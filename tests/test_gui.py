@@ -151,3 +151,32 @@ def test_full_disk_access_button(qtbot, window: MainWindow, monkeypatch):
     monkeypatch.setattr(access, "full_disk_access", lambda: True)
     window.refresh_access()
     assert not window.fda_button.isVisibleTo(window)
+
+
+def test_menu_bar_is_named_before_qt_starts(monkeypatch):
+    from Foundation import NSBundle
+    from PySide6 import QtWidgets
+
+    from diskmap import gui
+
+    info = NSBundle.mainBundle().infoDictionary()
+    monkeypatch.setitem(info, "CFBundleName", "python")
+    seen = []
+
+    class Started(Exception):
+        pass
+
+    class FakeApplication:
+        @staticmethod
+        def instance():
+            return None
+
+        def __init__(self, argv):
+            seen.append(info["CFBundleName"])
+            raise Started
+
+    monkeypatch.setattr(QtWidgets, "QApplication", FakeApplication)
+    monkeypatch.setattr(gui, "_configure_logging", lambda: None)
+    with pytest.raises(Started):
+        gui.run_gui([])
+    assert seen == ["DiskMap"]

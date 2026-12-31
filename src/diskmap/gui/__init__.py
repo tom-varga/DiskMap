@@ -33,6 +33,8 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
 
     existing = QApplication.instance()
     owns_app = existing is None
+    if owns_app:
+        _name_menu_bar()
     app = QApplication(argv if argv is not None else sys.argv) if existing is None else existing
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
@@ -46,6 +48,21 @@ def run_gui(argv: list[str] | None = None, path: str | None = None) -> int:
     else:
         window.go_home()
     return int(app.exec()) if owns_app else 0
+
+
+def _name_menu_bar() -> None:
+    """Show the app's name in the menu bar, rather than "python", when run from a checkout.
+
+    macOS takes the name from the running program's bundle, which is Python's unless this is the
+    packaged app, and Qt takes "About", "Hide" and "Quit" from there too. It's read when the
+    QApplication is made, so this has to come first.
+    """
+    try:
+        from Foundation import NSBundle
+
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = APP_NAME
+    except Exception:
+        log.warning("could not set the name in the menu bar", exc_info=True)
 
 
 def _configure_logging(root: logging.Logger | None = None) -> None:
