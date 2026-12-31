@@ -16,6 +16,10 @@ see what to clean up when a disk is filling up.
 - Shows what changed since an earlier scan: what grew, what shrank, what's new and what's gone.
 - Finds duplicate files, and can replace extra copies with clones that share their space, so they
   stop taking room while every file stays where it was.
+- Finds caches and build folders that developer tools leave behind, and can move the ones you
+  choose to the Trash.
+- Shows what's in iCloud Drive on a map of its own, including files that aren't downloaded to this
+  Mac. Scans never download them.
 - Says how much of a disk it couldn't see, and why: folders macOS keeps private, Time Machine's
   local snapshots, and space macOS can free by itself.
 
