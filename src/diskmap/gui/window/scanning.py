@@ -232,8 +232,9 @@ class Scanning(WindowBase):
             return
         if job_id == "compare-load":
             assert isinstance(payload, Tree)
-            self._then = payload
-            self._compare_again()
+            if self._compare_path is not None:  # not stopped while it loaded
+                self._then = payload
+                self._compare_again()
             return
         if job_id == "thin":
             assert isinstance(payload, unseen.Thinned)
@@ -273,6 +274,8 @@ class Scanning(WindowBase):
         # what happened; just keep the summary up to date.
         # The same goes for loading a scan to compare with: the comparison may be ready already.
         comparing = job_id == "compare-load" and status != STATUS_ERROR
+        if job_id == "compare-load" and self._then is None and self._compare_path is not None:
+            self.stop_comparing()  # it couldn't be read, so there's nothing to compare with
         keep = comparing or job_id in ("save", "thin", "duplicates", "clones", "clean", "basket")
         self.show_summary(show=not keep)
         plan, self._clean_plan = self._clean_plan, None

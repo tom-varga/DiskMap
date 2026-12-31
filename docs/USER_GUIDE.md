@@ -222,7 +222,9 @@ what shrank, what's new and what's gone.
   changes in it: files that changed by 1 MB or more, and folders and files that are new or gone.
   Things that are gone are only in this list, since they have no block on the map. Pointing at a
   row, clicking it and double-clicking it work as in the Largest tab.
-- **Stop:** choose **File ▸ Stop Comparing**, or **Don't compare** in the Changes tab.
+- **Stop:** click **Stop Comparing** in the yellow bar above the map, which is there as long as
+  you're comparing. It's in the **File** menu too, and the Changes tab has **Don't compare**. Choosing
+  other colors, such as with **Color by Kind**, stops it too.
 
 A folder that could be read in only one of the two scans can't be compared, so it's left out of the
 totals. That's common when one of them was made as an administrator, since it reads more.

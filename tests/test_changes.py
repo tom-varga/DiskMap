@@ -181,6 +181,72 @@ def test_comparing_in_the_window(qtbot, window: MainWindow, sample: Path):
 
 
 @pytest.mark.gui
+def test_the_bar_above_the_map_stops_comparing(qtbot, window: MainWindow):
+    bar = window.compare_bar
+    assert not bar.isVisible()
+    compare(qtbot, window)
+    assert bar.isVisible()
+    assert window._since in bar.text.text()
+    bar.stop_button.click()
+    assert not bar.isVisible()
+    assert window.map.changes is None and window.comparison is None
+
+
+@pytest.mark.gui
+def test_the_bar_goes_away_if_the_earlier_scan_cant_be_loaded(
+    qtbot, window: MainWindow, monkeypatch
+):
+    def broken(path):
+        raise ValueError("damaged")
+
+    monkeypatch.setattr("diskmap.gui.window.compare.store.load", broken)
+    monkeypatch.setattr("PySide6.QtWidgets.QMessageBox.warning", lambda *a: None)
+    monkeypatch.setattr("PySide6.QtWidgets.QMessageBox.critical", lambda *a: None)
+    [earlier] = store.list_history(str(window.tree.real_root))
+    window.compare_with(str(earlier.path))
+    qtbot.waitUntil(lambda: not window.runner.is_running(), timeout=10_000)
+    qtbot.waitUntil(lambda: not window.compare_bar.isVisible(), timeout=5_000)
+    assert window._compare_path is None
+
+
+@pytest.mark.gui
+def test_choosing_colors_stops_comparing(qtbot, window: MainWindow):
+    """The change colors would hide the colors asked for, so the button seemed to do nothing."""
+    window.act_colour_kind.trigger()
+    button = window.act_colour_toggle
+    assert button.isChecked()
+    compare(qtbot, window)
+    assert window.map.changes is not None
+    assert not button.isChecked()  # the map isn't colored by kind now
+
+    button.trigger()
+    assert window.map.changes is None and not window.act_stop_comparing.isEnabled()
+    qtbot.waitUntil(lambda: window.map.kinds is not None, timeout=10_000)
+    assert button.isChecked() and window.act_colour_kind.isChecked()
+
+    compare(qtbot, window)
+    window.act_colour_folder.trigger()
+    assert window.map.changes is None and window.map.kinds is None
+    assert not button.isChecked()
+
+    window.act_colour_kind.trigger()
+    compare(qtbot, window)
+    window.stop_comparing()
+    assert button.isChecked()  # back to the colors from before
+
+
+@pytest.mark.gui
+def test_choosing_colors_while_the_earlier_scan_loads(qtbot, window: MainWindow):
+    [earlier] = store.list_history(str(window.tree.real_root))
+    window.compare_with(str(earlier.path))
+    window.act_colour_toggle.trigger()
+    qtbot.waitUntil(lambda: not window.runner.is_running(), timeout=10_000)
+    qtbot.wait(100)
+    assert window._then is None and window.map.changes is None
+    assert window.act_colour_toggle.isChecked()
+
+
+@pytest.mark.gui
 def test_comparison_follows_changes(qtbot, window: MainWindow, sample: Path, monkeypatch):
     compare(qtbot, window)
     first = window.comparison

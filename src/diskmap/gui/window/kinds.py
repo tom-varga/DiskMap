@@ -20,6 +20,8 @@ class Kinds(WindowBase):
     def _set_colour_by(self, how: str) -> None:
         self.settings.colour_by = how
         self.settings.save()
+        if self._then is not None or self._compare_path is not None:
+            self.stop_comparing()  # its colors would hide the ones just chosen
         # Keep the menu's choices and the button's toggle in step, whichever was used.
         self.act_colour_folder.setChecked(how == "folder")
         self.act_colour_kind.setChecked(how == "kind")

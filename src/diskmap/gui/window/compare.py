@@ -43,7 +43,11 @@ class Comparing(WindowBase):
             for s in self._earlier_scans()
         ]
         self.panel.set_earlier(scans, self._compare_path)
-        self.act_stop_comparing.setEnabled(self._then is not None or self._compare_path is not None)
+        comparing = self._then is not None or self._compare_path is not None
+        self.act_stop_comparing.setEnabled(comparing)
+        self.compare_bar.setVisible(comparing)
+        # The map isn't colored by kind while comparing, so a click on the button turns it on.
+        self.act_colour_toggle.setChecked(self.settings.colour_by == "kind" and not comparing)
 
     def _fill_compare_menu(self) -> None:
         self.compare_menu.clear()
@@ -72,6 +76,7 @@ class Comparing(WindowBase):
         self._compare_path = path
         self._compare_work.cancel()
         self.info.setText(f"Loading the scan of {self._since}…")
+        self.compare_bar.text.setText(f"Loading the scan of {self._since}…")
         self.panel.changes.summary.setText(f"Loading the scan of {self._since}…")
         self.runner.start("compare-load", f"load {path}", _earlier_job, Path(path))
         self._update_earlier()
@@ -118,9 +123,8 @@ class Comparing(WindowBase):
             else:
                 more = "more" if change > 0 else "less"
                 text = f"Since {self._since}: {fmt_size(abs(change))} {more} used"
-            self._compare_status = (
-                f"{text}  ·  red grew, blue shrank, orange is new  ·  File ▸ Stop Comparing"
-            )
+            self._compare_status = f"{text}  ·  red grew, blue shrank, orange is new"
+            self.compare_bar.text.setText(f"Showing what changed.  {text}")
             self._show_item(None)
 
         self._compare_work.start(lambda: comparison.step(2000), done)

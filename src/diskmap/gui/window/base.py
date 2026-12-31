@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from ...scan.tree import Dir, Tree
     from ...settings import Settings
     from ..action_button import ActionButton
+    from ..compare_bar import CompareBar
     from ..elided_label import ElidedLabel
     from ..find import Finder, SearchField
     from ..home import HomePage
@@ -135,6 +136,7 @@ class WindowBase(QMainWindow):
         act_admin_locked: QAction
         act_stop: QAction
         act_stop_comparing: QAction
+        compare_bar: CompareBar
         act_home: QAction
         act_back: QAction
         act_forward: QAction

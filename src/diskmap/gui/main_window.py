@@ -45,6 +45,7 @@ from ..scan.tree import Dir, Tree
 from ..settings import Settings
 from ..units import fmt_count, fmt_size
 from .action_button import ActionButton, set_short_text
+from .compare_bar import CompareBar
 from .elided_label import ElidedLabel
 from .find import Finder, SearchField
 from .home import HomePage
@@ -203,6 +204,9 @@ class MainWindow(
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.bar)
+        self.compare_bar = CompareBar()
+        self.compare_bar.stopRequested.connect(self.stop_comparing)
+        layout.addWidget(self.compare_bar)
         self.panel = ListPanel()
         self.panel.fileChosen.connect(self._list_chosen)
         self.panel.fileHovered.connect(self._list_hovered)
