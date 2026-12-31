@@ -29,6 +29,8 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .scan.online import ONLINE_ONLY, no_downloads
+
 _libc = ctypes.CDLL(None, use_errno=True)
 
 _clonefile = _libc.clonefile
@@ -185,8 +187,15 @@ def replace_copies(
             outcomes.append(Outcome(copy, False, "stopped"))
             continue
         reason = why_not(keep, copy)
-        if reason is None and not same_bytes(keep, copy, stop):
-            reason = "its contents have changed since the search"
+        try:
+            with no_downloads():
+                if reason is None and not same_bytes(keep, copy, stop):
+                    reason = "its contents have changed since the search"
+        except OSError as e:
+            online = e.errno == ONLINE_ONLY
+            reason = (
+                "one of them is only in iCloud" if online else f"it can't be read: {e.strerror}"
+            )
         if reason is not None:
             outcomes.append(Outcome(copy, False, reason))
             continue

@@ -316,7 +316,9 @@ The disk or folder you scanned can't be moved to the Trash from its own map.
 - **Sizes are the space actually used on the disk,** not the length of each file. They differ for:
   - very small files, which still take a whole block on the disk
   - "sparse" files, such as virtual machine disks, which can claim to be huge while using little
-  - files kept in iCloud that aren't downloaded, which use nothing on this Mac
+  - files kept in iCloud that aren't downloaded, which use nothing on this Mac. DiskMap never
+    downloads them. A whole folder that's only in iCloud shows as empty, and is listed with the
+    folders that couldn't be read.
 
   To see the lengths instead, choose **View ▸ Show File Lengths Instead of Space Used**.
 - **Sizes are in powers of 1000,** as Finder shows them: 1 GB is 1,000,000,000 bytes.

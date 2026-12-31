@@ -10,7 +10,7 @@
 
 Full hashes are remembered in ``hashes.sqlite3`` in DiskMap's folder, by path, length and modified
 time, so checking again only reads files that changed. Files are read with :data:`THREADS` threads.
-This module only reads files; it never changes them.
+This module only reads files; it never changes them, or downloads any that are only in iCloud.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeVar
 
+from .online import turn_off_downloads
 from .store import support_dir
 from .tree import Dir, Tree, join
 
@@ -252,7 +253,7 @@ class DuplicateFinder:
         done = 0
         results: dict[str, K] = {}
         self._report(stage, 0, total, by_bytes=by_bytes)
-        with ThreadPoolExecutor(self.threads) as pool:
+        with ThreadPoolExecutor(self.threads, initializer=turn_off_downloads) as pool:
             futures = {pool.submit(read, c, self._stop): c for c in files}
             for future, c in futures.items():
                 try:

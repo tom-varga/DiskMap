@@ -23,6 +23,7 @@ from functools import cache
 
 from . import finder
 from .layout.caches import WORKTREE, Cache, Rule, outermost
+from .scan.online import ONLINE_ONLY, no_downloads
 from .scan.tree import Tree
 from .units import fmt_count
 
@@ -52,13 +53,15 @@ def why_not(path: str, shown: str, rule: Rule) -> str | None:
     try:
         if not stat.S_ISDIR(os.lstat(path).st_mode):
             return "it isn't a folder any more"
-        if not rule.matches(
-            os.path.basename(path), os.listdir(path), os.listdir(os.path.dirname(path))
-        ):
+        with no_downloads():
+            inside, beside = os.listdir(path), os.listdir(os.path.dirname(path))
+        if not rule.matches(os.path.basename(path), inside, beside):
             return "it has changed since the scan"
     except FileNotFoundError:
         return "it's gone already"
     except OSError as e:
+        if e.errno == ONLINE_ONLY:
+            return "it's only in iCloud, so it takes no space here"
         return f"it can't be read ({e.strerror})"
     top = os.path.realpath(shown)
     for mine in (sys.prefix, os.getcwd()):

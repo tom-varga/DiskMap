@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from . import store
+from .online import ONLINE_ONLY
 from .tree import Dir, Tree
 from .walker import Progress
 
@@ -70,6 +71,8 @@ def why_denied(err: int) -> str:
         return "blocked by macOS privacy protection"
     if err == errno.EACCES:
         return "readable only by its owner or an administrator"
+    if err == ONLINE_ONLY:
+        return "only in iCloud or another online service, so not downloaded"
     return os.strerror(err) if err > 0 else "unreadable"
 
 

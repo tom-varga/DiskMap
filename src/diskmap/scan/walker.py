@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
-from . import bulk, fallback
+from . import bulk, fallback, online
 from .listing import Listing
 from .tree import Dir, Tree, join
 
@@ -94,9 +94,16 @@ class Scanner:
     def run(self) -> Tree:
         """Scan and return the tree, with totals worked out.
 
+        Nothing that's only in iCloud is downloaded: such a folder is left empty, with
+        :data:`.online.ONLINE_ONLY` as its error.
+
         Raises:
             OSError: if the top folder itself can't be read.
         """
+        with online.no_downloads():
+            return self._run()
+
+    def _run(self) -> Tree:
         started = time.time()
         t0 = time.perf_counter()
         st = os.stat(self.path)
@@ -110,6 +117,8 @@ class Scanner:
         try:
             listing = reader.list_dir(self.path, reader.new_buffer(), dev)
         except OSError as e:
+            if e.errno == online.ONLINE_ONLY:
+                raise OSError(e.errno, "It's only in iCloud. Download it first", self.path) from e
             if reader is not bulk or e.errno not in _UNSUPPORTED:
                 raise
             reader = fallback
@@ -157,6 +166,7 @@ class Scanner:
             return subs
 
         def worker(stats: _Stats) -> None:
+            online.turn_off_downloads()  # it's set for each thread by itself
             buf = reader.new_buffer()
             while True:
                 with cv:

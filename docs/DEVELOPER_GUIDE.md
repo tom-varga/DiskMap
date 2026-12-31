@@ -56,6 +56,7 @@ src/diskmap/
   scan/             pure Python, no Qt
     bulk.py         getattrlistbulk() through ctypes: one call reads many entries
     fallback.py     os.scandir + lstat, for volumes without bulk attributes
+    online.py       no_downloads(): reading never downloads what's only in iCloud
     listing.py      Listing: what reading one folder produces, from either reader
     walker.py       Scanner: thread pool, queue, hard links, progress, cancel; rescan()
     tree.py         Dir (one per folder, files in arrays) and Tree
@@ -282,6 +283,11 @@ The status bar only shows with the map. The Go, Item and View actions only work 
 - **`ATTR_CMN_ERROR` comes straight after the returned-attribute set,** not in bit order.
 - **`ATTR_VOL_SPACEUSED` is packed with the other sizes, before `ATTR_VOL_NAME`,** not in bit order.
   Both layouts were worked out from raw buffer dumps.
+- **Opening a folder that's only in iCloud downloads it,** and waits. Books are folders, so a scan
+  after macOS had moved them to iCloud downloaded 1.3 GB and took 174 s instead of 15 s. Threads
+  that read call `online.turn_off_downloads()`, and such a folder then fails with `EDEADLK`
+  (`online.ONLINE_ONLY`). The setting is per thread: a new thread that reads needs it too. It's
+  not for the whole process, since Quick Look should still download what it shows.
 - **On APFS, `statfs` reports the whole container's used space,** shared by every volume (883 GB
   here, against the Data volume's own 858 GB). A scan's total is compared with
   `ATTR_VOL_SPACEUSED` instead.
