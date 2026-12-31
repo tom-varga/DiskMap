@@ -141,6 +141,16 @@ def test_logical_toggle(qtbot, window: MainWindow, sample: Path):
     assert window.map.ensure_layout().size == window.tree.root.logical_size
 
 
+def test_about_names_the_authors(window: MainWindow, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "about", staticmethod(lambda *a: shown.append(a[2])))
+    window.act_about.trigger()
+    assert "Created by Tom Varga" in shown[0] and "Alexander Varga" in shown[0]
+    assert "https://github.com/tom-varga/DiskMap" in shown[0]
+
+
 def test_full_disk_access_button(qtbot, window: MainWindow, monkeypatch):
     from diskmap.scan import access
 
