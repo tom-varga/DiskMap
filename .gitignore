@@ -12,5 +12,8 @@ dist/
 # direnv's cache of the optional Nix shell (see .envrc)
 .direnv/
 
+# Claude Code's git worktrees
+.claude/worktrees/
+
 # The Intel build's environment (see `make app ARCH=x86_64`)
 .venv-x86_64/
