@@ -7,6 +7,7 @@
 - **Changes:** what changed since an earlier scan of the same disk or folder.
 - **Duplicates:** groups of identical files found by Item ▸ Find Duplicates.
 - **Caches:** build folders, tools' caches and agents' worktrees, ticked to move to the Trash.
+- **Basket:** what the user collected with Add to Basket, to move to the Trash together.
 
 The panel lists one folder (its scope): always the one the map shows. Pointing at a row points the
 file out on the map; double-clicking a row zooms the map into the file's folder.
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..basket import Held
 from ..layout import caches, changes, kinds
 from ..layout.ignore import NOTHING, Ignore
 from ..layout.kinds import KindIndex, Totals, package_of
@@ -738,6 +740,115 @@ class CachesTab(QWidget):
         )
 
 
+class _HeldRow(_EntryRow):
+    """An item in the basket."""
+
+    def __init__(self, item: Held, logical: bool) -> None:
+        folder = item.dir.parent if item.is_folder and item.dir.parent else item.dir
+        size = item.size(logical)
+        name = item.dir.shown_name if item.is_folder else item.name
+        super().__init__(
+            name, item.dir, item.index, size, item.mtime, folder.path(), item.is_folder
+        )
+        self.path = item.path
+        self.setToolTip(3, folder.path())
+
+
+class BasketTab(QWidget):
+    """What's been collected to move to the Trash together, from anywhere in the scan."""
+
+    #: Move everything in the basket to the Trash.
+    moveRequested = Signal()
+    #: Take an item out of the basket (its path), or everything (None).
+    takeOutRequested = Signal(object)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        self.items = QTreeWidget()
+        self.items.setHeaderLabels(["Name", "Size", "Modified", "Folder"])
+        self.items.setRootIsDecorated(False)
+        self.items.setUniformRowHeights(True)
+        self.items.setAlternatingRowColors(True)
+        self.items.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.items.setSortingEnabled(True)
+        self.items.sortByColumn(1, Qt.SortOrder.DescendingOrder)
+        self.items.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.items.itemSelectionChanged.connect(self.update_buttons)
+        header = self.items.header()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in ((0, 210), (1, 75), (2, 95)):
+            header.resizeSection(column, width)
+        self.take_out = QPushButton("Take Out")
+        self.take_out.setToolTip("Take the selected item out of the basket. It stays on the disk.")
+        self.take_out.clicked.connect(self.take_out_chosen)
+        self.take_all = QPushButton("Take Everything Out")
+        self.take_all.setToolTip("Start again with an empty basket. Everything stays on the disk.")
+        self.take_all.clicked.connect(lambda: self.takeOutRequested.emit(None))
+        self.move_button = QPushButton()
+        self.move_button.clicked.connect(self.moveRequested)
+        self._busy = False
+        self._size = 0
+        row = QHBoxLayout()
+        row.addWidget(self.take_out)
+        row.addWidget(self.take_all)
+        row.addStretch(1)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(6, 6, 6, 6)
+        box.addWidget(self.summary)
+        box.addWidget(self.items, 1)
+        box.addLayout(row)
+        box.addWidget(self.move_button)
+        self.fill([], False)
+
+    def fill(self, held: list[Held], logical: bool) -> None:
+        """List what's in the basket."""
+        self.items.setSortingEnabled(False)
+        self.items.clear()
+        self.items.addTopLevelItems([_HeldRow(i, logical) for i in held])
+        self.items.setSortingEnabled(True)
+        self._size = sum(i.size(logical) for i in held)
+        self.summary.setText(
+            f"<b>{fmt_count(len(held), 'item')}, {fmt_size(self._size)}.</b> Everything stays "
+            "where it is until you move it to the Trash."
+            if held
+            else "The basket is empty. Right-click something on the map or in a list and choose "
+            "<b>Add to Basket</b> (⌘B), then move it all to the Trash from here."
+        )
+        self.update_buttons()
+
+    def set_busy(self, busy: bool) -> None:
+        """Turn the buttons off while a job runs."""
+        if busy != self._busy:
+            self._busy = busy
+            self.update_buttons()
+
+    def chosen(self) -> _HeldRow | None:
+        """Return the item in the selected row, if any."""
+        row = self.items.currentItem()
+        return row if isinstance(row, _HeldRow) and row.isSelected() else None
+
+    def take_out_chosen(self) -> None:
+        """Take the selected item out of the basket."""
+        row = self.chosen()
+        if row is not None:
+            self.takeOutRequested.emit(row.path)
+
+    def update_buttons(self) -> None:
+        """Name the buttons, and turn them on or off."""
+        count = self.items.topLevelItemCount()
+        self.take_out.setEnabled(self.chosen() is not None and not self._busy)
+        self.take_all.setEnabled(count > 0 and not self._busy)
+        self.move_button.setEnabled(count > 0 and not self._busy)
+        self.move_button.setText(
+            f"Move {fmt_count(count, 'Item')} to Trash… ({fmt_size(self._size)})"
+            if count
+            else "Move to Trash…"
+        )
+
+
 #: Where a group's row in the Caches tab keeps its key.
 _GROUP = Qt.ItemDataRole.UserRole
 
@@ -806,6 +917,7 @@ class ListPanel(QWidget):
         self.changes = ChangesTab()
         self.duplicates = DuplicatesTab()
         self.caches = CachesTab()
+        self.basket = BasketTab()
         #: The caches in the whole scan, once found.
         self._caches: list[caches.Cache] | None = None
         #: What the last search for duplicates found.
@@ -822,6 +934,7 @@ class ListPanel(QWidget):
         self.tabs.addTab(self.changes, "Changes")
         self.tabs.addTab(self.duplicates, "Duplicates")
         self.tabs.addTab(self.caches, "Caches")
+        self.tabs.addTab(self.basket, "Basket")
         self.searching.look_in.currentIndexChanged.connect(
             lambda i: self.searchModeChanged.emit(self.searching.look_in.itemData(i))
         )
@@ -888,6 +1001,22 @@ class ListPanel(QWidget):
         )
         cleanable.customContextMenuRequested.connect(self._cache_context)
         cleanable.viewport().installEventFilter(self)
+        held = self.basket.items
+        held.itemSelectionChanged.connect(self._held_chosen)
+        held.setMouseTracking(True)
+        held.itemEntered.connect(
+            lambda row, _c: (
+                self.fileHovered.emit(row.dir, row.index) if isinstance(row, _HeldRow) else None
+            )
+        )
+        held.itemDoubleClicked.connect(
+            lambda row, _c: (
+                self.fileOpened.emit(row.dir, row.index) if isinstance(row, _HeldRow) else None
+            )
+        )
+        held.customContextMenuRequested.connect(self._held_context)
+        held.viewport().installEventFilter(self)
+        held.installEventFilter(self)  # the delete key
         self.changes.earlier.activated.connect(
             lambda i: self.compareRequested.emit(self.changes.earlier.itemData(i))
         )
@@ -1010,7 +1139,7 @@ class ListPanel(QWidget):
                 self._caches = caches.find_caches(self.tree, self.ignore)
             inside = [c for c in self._caches if caches.within(c.dir, scope)]
             self.caches.fill(inside, scope, where)
-        else:
+        elif self.tabs.currentWidget() is self.kinds:
             index = self.kind_index
             usable = index is not None and index.done and index.has(scope)
             self.kinds.fill(index.totals(scope) if usable and index else None, where)
@@ -1024,10 +1153,12 @@ class ListPanel(QWidget):
             self.changes.changes,
             self.duplicates.groups,
             self.caches.groups,
+            self.basket.items,
         ):
             rows.blockSignals(True)
             rows.clearSelection()
             rows.blockSignals(False)
+        self.basket.update_buttons()
 
     def set_earlier(self, scans: list[tuple[str, str]], chosen: str | None) -> None:
         """List the earlier scans to compare with, as (label, path), choosing ``chosen``."""
@@ -1123,6 +1254,24 @@ class ListPanel(QWidget):
             rows.setCurrentItem(row)
             self.contextRequested.emit(row.cache.dir, -1, rows.viewport().mapToGlobal(pos))
 
+    def set_basket(self, held: list[Held], logical: bool) -> None:
+        """Show what's in the basket, and how many items in the tab's name."""
+        self.basket.fill(held, logical)
+        label = f"Basket ({len(held):,})" if held else "Basket"
+        self.tabs.setTabText(self.tabs.indexOf(self.basket), label)
+
+    def _held_chosen(self) -> None:
+        row = self.basket.chosen()
+        if row is not None:
+            self.fileChosen.emit(row.dir, row.index)
+
+    def _held_context(self, pos: QPoint) -> None:
+        rows = self.basket.items
+        row = rows.itemAt(pos)
+        if isinstance(row, _HeldRow):
+            rows.setCurrentItem(row)
+            self.contextRequested.emit(row.dir, row.index, rows.viewport().mapToGlobal(pos))
+
     def _change_chosen(self) -> None:
         entry = self.changes.chosen()
         if entry is not None:
@@ -1144,6 +1293,9 @@ class ListPanel(QWidget):
             and event.modifiers() == Qt.KeyboardModifier.NoModifier
         ):
             # The Mac's delete key is Backspace to Qt; fn-delete is Delete.
+            if watched is self.basket.items:
+                self.basket.take_out_chosen()  # out of the basket, not off the disk
+                return True
             lists = {
                 id(self.folder.entries): self.folder.chosen,
                 id(self.searching.matches): self.searching.chosen,
@@ -1161,6 +1313,7 @@ class ListPanel(QWidget):
             self.changes.changes.viewport(),
             self.duplicates.groups.viewport(),
             self.caches.groups.viewport(),
+            self.basket.items.viewport(),
         )
         if event.type() == QEvent.Type.Leave and watched in viewports:
             self.fileHovered.emit(None, -1)

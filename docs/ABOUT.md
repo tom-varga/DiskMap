@@ -20,6 +20,8 @@ see what to clean up when a disk is filling up.
   choose to the Trash.
 - Shows what's in iCloud Drive on a map of its own, including files that aren't downloaded to this
   Mac. Scans never download them.
+- Collects what you want gone in a basket, to move to the Trash together, and says what grew since
+  an earlier scan.
 - Says how much of a disk it couldn't see, and why: folders macOS keeps private, Time Machine's
   local snapshots, and space macOS can free by itself.
 

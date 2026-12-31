@@ -8,7 +8,8 @@ What's kept:
 - each compared folder's size in the earlier scan, for its change
 - files whose size changed by at least :data:`FILE_MIN`, or new ones that big; smaller changes
   are only added up per folder, in :attr:`Comparison.small`
-- folders that are new, and folders unreadable in either scan, which can't be compared
+- folders that are new, and folders unreadable in either scan, which can't be compared and don't
+  count in the change of the folders they're in: a scan as administrator reads more
 - the largest changes, including what's gone, for the Changes list
 
 :class:`Comparison` does the work a slice at a time, like the other long jobs on the GUI thread.
@@ -59,7 +60,7 @@ class Comparison:
     now: Tree
     then: Tree
     logical: bool = False
-    #: Earlier sizes of the folders in both scans.
+    #: Earlier sizes of the folders in both scans, counting what can't be compared as unchanged.
     then_size: dict[Dir, int] = field(default_factory=dict)
     #: Folders that are new, with everything in them.
     new_dirs: set[Dir] = field(default_factory=set)
@@ -103,6 +104,11 @@ class Comparison:
     def _compare(self, now: Dir, then: Dir) -> None:
         if now.error or then.error:
             self.not_comparable.add(now)
+            unknown = self._size(now) - self._size(then)
+            parent = now.parent
+            while parent is not None:
+                self.then_size[parent] += unknown
+                parent = parent.parent
             return
         self.then_size[now] = self._size(then)
         # Files, by name.

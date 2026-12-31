@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__ as APP_VERSION
-from .. import cleanup, finder
+from .. import basket, cleanup, finder, growth
 from ..layout import ignore
 from ..layout import treemap as tm
 from ..layout.changes import Comparison
@@ -60,6 +60,7 @@ from .progress import ProgressPage
 from .quick_look import QuickLook
 from .slices import Sliced
 from .window.base import LOCKED_TEXT, WAITING_FOR_PASSWORD
+from .window.baskets import Baskets
 from .window.caches import CleaningCaches
 from .window.compare import Comparing
 from .window.duplicates import DuplicatesParts
@@ -87,6 +88,7 @@ class MainWindow(
     Space,
     DuplicatesParts,
     CleaningCaches,
+    Baskets,
     Comparing,
     Searching,
     Kinds,
@@ -124,6 +126,14 @@ class MainWindow(
         self._load_failed = False
         #: What cleaning the caches ticked would do, once checked, until it's been asked about.
         self._clean_plan: cleanup.Plan | None = None
+        #: The cleanup basket of each disk or folder, by its real root.
+        self._baskets: dict[str, basket.Basket] = {}
+        #: What moving the basket would do, once checked, until it's been asked about.
+        self._basket_plan: basket.Plan | None = None
+        #: What's being moved from the basket.
+        self._basket_moving: list[basket.Held] = []
+        #: The line under What Changed to show once its scan has loaded.
+        self._growth_wanted: growth.Growth | None = None
         self.settings = Settings.load()
         self._space: unseen.Space | None = None
         self._dialog: QDialog | None = None
@@ -208,6 +218,8 @@ class MainWindow(
         self.panel.searchModeChanged.connect(self._search_scope_changed)
         self.panel.clonesRequested.connect(self.replace_with_clones)
         self.panel.caches.cleanRequested.connect(self.clean_caches)
+        self.panel.basket.moveRequested.connect(self.move_basket)
+        self.panel.basket.takeOutRequested.connect(self.take_out)
         #: Comparing with an earlier scan: the comparison, that scan (kept while comparing, to
         #: compare again after a change), its path and date, and the work in slices.
         self.comparison: Comparison | None = None
@@ -235,6 +247,7 @@ class MainWindow(
         self.home.openRequested.connect(self.open_path)
         self.home.rescanRequested.connect(lambda path: self.open_path(path, rescan=True))
         self.home.newScanRequested.connect(self.choose_folder)
+        self.home.growthRequested.connect(self.show_growth)
         self.progress = ProgressPage()
         self.progress.cancelRequested.connect(self.stop_scan)
         self.pages = QStackedWidget()
@@ -244,6 +257,11 @@ class MainWindow(
 
         self.info = ElidedLabel()
         self.statusBar().addWidget(self.info, 1)
+        self.basket_button = QPushButton()
+        self.basket_button.setToolTip("Show what's in the cleanup basket")
+        self.basket_button.clicked.connect(lambda: self.show_basket())
+        self.basket_button.hide()
+        self.statusBar().addPermanentWidget(self.basket_button)
         self.fda_label = QLabel()
         self.fda_button = QPushButton("Open Full Disk Access Settings…")
         self.fda_button.clicked.connect(access.open_full_disk_access_settings)
@@ -327,8 +345,9 @@ class MainWindow(
         self.act_ignore_folder = a("Ignore This Folder", None, self.ignore_folder)
         self.act_ignore_name = a("Ignore Everything With This Name", None, self.ignore_name)
         self.act_trash = a("Move to Trash…", "Ctrl+Backspace", self.move_to_trash)
+        self.act_basket_item = a("Add to Basket", "Ctrl+B", self.toggle_basket)
         self.act_find_duplicates = a("Find Duplicates…", None, self.find_duplicates)
-        self.item_actions = [self.act_quick_look, self.act_open_item, self.act_reveal, self.act_copy_path, None, self.act_rescan_folder, self.act_find_duplicates, self.act_ignore_folder, self.act_ignore_name, None, self.act_trash]  # fmt: skip
+        self.item_actions = [self.act_quick_look, self.act_open_item, self.act_reveal, self.act_copy_path, None, self.act_rescan_folder, self.act_find_duplicates, self.act_ignore_folder, self.act_ignore_name, None, self.act_basket_item, self.act_trash]  # fmt: skip
         self._menu("&Item", self.item_actions)
 
         self.act_logical = a("Show File Lengths Instead of Space Used", None, self._toggle_logical)
@@ -365,11 +384,12 @@ class MainWindow(
         self.act_show_list.setChecked(self.settings.show_list)
         self.panel.setVisible(self.settings.show_list)
         self.act_caches = a("Caches to Clean Up", None, self.show_caches)
+        self.act_basket = a("Cleanup Basket", "Ctrl+Shift+B", self.show_basket)
         view = self._menu("&View", [self.act_logical, self.act_hide_ignored, None])
         colour_by = view.addMenu("Color By")
         colour_by.addActions([self.act_colour_folder, self.act_colour_kind])
         view.addSeparator()
-        view.addActions([self.act_show_list, self.act_caches, self.act_unseen])
+        view.addActions([self.act_show_list, self.act_basket, self.act_caches, self.act_unseen])
         view.addSeparator()
         view.addAction(self.act_settings)
 
@@ -432,12 +452,14 @@ class MainWindow(
             (self.act_hide_ignored, on_map),
             (self.act_unseen, on_map and self._space is not None),
             (self.act_caches, on_map),
+            (self.act_basket, on_map),
             (self.act_find, on_map),
             (self.act_find_next, on_map and bool(self.finder.query)),
             (self.act_find_previous, on_map and bool(self.finder.query)),
         ):
             act.setEnabled(on)
         self.panel.caches.set_busy(busy)
+        self.panel.basket.set_busy(busy)
         self.locked_button.setVisible(have and bool(self._locked))
         n = len(self._locked)
         set_short_text(self.act_admin_locked, f"Scan {n:,} Locked" if n else "Scan Locked")
@@ -472,6 +494,7 @@ class MainWindow(
             (self.act_find_duplicates, on_map and not busy and self.tree is not None),
         ):
             act.setEnabled(on)
+        self._update_basket_action(item, trashable)
         scope = self._duplicates_scope()
         name = (self.root_name if scope.parent is None else scope.name) if scope else ""
         self.act_find_duplicates.setText(
@@ -543,6 +566,7 @@ class MainWindow(
         )
         self._space = unseen.space(tree) if tree is not None else None
         self.panel.set_tree(tree, self.map.logical, hidden)
+        self._show_basket()
         self._update_kinds()
         self._update_earlier()
         if self._then is not None and self._compare_key != _tree_key(tree):
@@ -564,6 +588,7 @@ class MainWindow(
     def _change_settings(self, settings: Settings) -> None:
         if self.settings.keep_earlier_scans and not settings.keep_earlier_scans:
             freed = store.remove_history()
+            self.home.refresh()  # there may be nothing to compare with now
             self.info.setText(f"Deleted the earlier scans kept ({fmt_size(freed)}).")
         self.settings = settings
         settings.save()
@@ -685,4 +710,7 @@ class MainWindow(
         self.map.logical = checked
         if self.tree is not None:
             self.map.set_tree(self.tree, self.map.top)
+            self._apply_view()  # the list and the basket count the same way
+            if self._then is not None:
+                self._compare_again()
             self._search_again()

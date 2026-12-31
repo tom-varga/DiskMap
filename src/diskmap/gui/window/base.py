@@ -28,7 +28,7 @@ if TYPE_CHECKING:
         QWidget,
     )
 
-    from ... import cleanup, clonify
+    from ... import basket, cleanup, clonify, growth
     from ...layout.changes import Comparison
     from ...layout.kinds import KindIndex
     from ...scan import access, unseen, walker
@@ -78,6 +78,10 @@ class WindowBase(QMainWindow):
         preview: QuickLook
         _return_to: QWidget | None
         _clean_plan: cleanup.Plan | None
+        _baskets: dict[str, basket.Basket]
+        _basket_plan: basket.Plan | None
+        _basket_moving: list[basket.Held]
+        _growth_wanted: growth.Growth | None
         _load_failed: bool
         settings: Settings
         _space: unseen.Space | None
@@ -119,6 +123,7 @@ class WindowBase(QMainWindow):
         info: ElidedLabel
         fda_label: QLabel
         fda_button: QPushButton
+        basket_button: QPushButton
         runner: JobRunner
         _progress: QTimer
         compare_menu: QMenu
@@ -148,6 +153,8 @@ class WindowBase(QMainWindow):
         act_ignore_folder: QAction
         act_ignore_name: QAction
         act_trash: QAction
+        act_basket_item: QAction
+        act_basket: QAction
         act_find_duplicates: QAction
         act_logical: QAction
         act_updates: QAction
@@ -168,6 +175,10 @@ class WindowBase(QMainWindow):
         def _apply_view(self) -> None: ...
 
         def _ask_to_clean(self, plan: cleanup.Plan) -> None: ...
+
+        def _ask_to_move(self, plan: basket.Plan) -> None: ...
+
+        def _basket_moved(self, outcomes: list[cleanup.Outcome]) -> None: ...
 
         def _caches_cleaned(self, outcomes: list[cleanup.Outcome]) -> None: ...
 
@@ -197,6 +208,10 @@ class WindowBase(QMainWindow):
 
         def _set_search_status(self, text: str) -> None: ...
 
+        def _show_basket(self) -> None: ...
+
+        def _show_growth(self, wanted: growth.Growth) -> None: ...
+
         def _show_item(self, item: Item | None) -> None: ...
 
         def _show_page(self, page: QWidget) -> None: ...
@@ -212,6 +227,8 @@ class WindowBase(QMainWindow):
         def admin_scan_locked(self) -> None: ...
 
         def go_home(self) -> None: ...
+
+        def open_path(self, path: str, rescan: bool = False) -> None: ...
 
         @property
         def on_map(self) -> bool: ...

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from ... import cleanup, clonify
+from ... import basket, cleanup, clonify
 from ...scan import access, cloud, store, unseen, volumes, walker
 from ...scan.duplicates import DuplicateFinder, Duplicates
 from ...scan.tree import Dir, Tree
@@ -164,6 +164,7 @@ class Scanning(WindowBase):
             say.
         """
         self.hide()
+        self.home.stop_growth()
         self.runner.cancel()
         return self.runner.wait_for_done(QUIT_WAIT_MS)
 
@@ -218,6 +219,13 @@ class Scanning(WindowBase):
         if job_id == "clean":
             self._caches_cleaned(cast(list[cleanup.Outcome], payload))
             return
+        if job_id == "basket-check":
+            assert isinstance(payload, basket.Plan)
+            self._basket_plan = payload  # likewise
+            return
+        if job_id == "basket":
+            self._basket_moved(cast(list[cleanup.Outcome], payload))
+            return
         if job_id == "duplicates":
             assert isinstance(payload, Duplicates)
             self._duplicates_found(payload)
@@ -265,11 +273,19 @@ class Scanning(WindowBase):
         # what happened; just keep the summary up to date.
         # The same goes for loading a scan to compare with: the comparison may be ready already.
         comparing = job_id == "compare-load" and status != STATUS_ERROR
-        keep = comparing or job_id in ("save", "thin", "duplicates", "clones", "clean")
+        keep = comparing or job_id in ("save", "thin", "duplicates", "clones", "clean", "basket")
         self.show_summary(show=not keep)
         plan, self._clean_plan = self._clean_plan, None
         if plan is not None:
             self._ask_to_clean(plan)
+        moving, self._basket_plan = self._basket_plan, None
+        if moving is not None:
+            self._ask_to_move(moving)
+        if job_id in ("scan", "admin-scan"):
+            self.home.check_growth()
+        wanted, self._growth_wanted = self._growth_wanted, None
+        if wanted is not None and job_id == "load":
+            self._show_growth(wanted)
 
     def show_tree(self, tree: Tree) -> None:
         """Show a scan's result."""

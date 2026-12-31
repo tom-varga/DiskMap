@@ -152,19 +152,8 @@ def plan(tree: Tree, chosen: Iterable[Cache]) -> Plan:
 
 
 def frees(tree: Tree, caches: Iterable[Cache]) -> int:
-    """Return how much space is freed if ``caches`` go, none of them inside another.
-
-    That's less than their size if files in them are clones of files that stay: the scan counts a
-    group of clones once, at its first copy, but the space is in use until the last one goes.
-    """
-    caches = list(caches)
-    going = {id(d) for c in caches for d in tree.dirs(c.dir)}
-    kept = 0
-    for group in tree.clones.groups.values():
-        counted = sum(c.dir.sizes[c.index] for c in group if id(c.dir) in going)
-        if counted and any(id(c.dir) not in going for c in group):
-            kept += counted
-    return sum(c.size for c in caches) - kept
+    """Return how much space is freed if ``caches`` go, none of them inside another."""
+    return tree.frees(c.dir for c in caches)
 
 
 def clean(
@@ -196,10 +185,10 @@ def forget(tree: Tree, outcomes: Iterable[Outcome]) -> int:
     return before - tree.root.size
 
 
-def list_left(left: Iterable[tuple[str, str]], limit: int = 8) -> list[str]:
+def list_left(left: Iterable[tuple[str, str]], limit: int = 8, noun: str = "folder") -> list[str]:
     """Return lines saying what stays and why, at most ``limit`` of them."""
     left = list(left)
     lines = [f"• {path}: {why}" for path, why in left[:limit]]
     if len(left) > limit:
-        lines.append(f"• … and {fmt_count(len(left) - limit, 'more folder')}")
+        lines.append(f"• … and {fmt_count(len(left) - limit, f'more {noun}')}")
     return lines

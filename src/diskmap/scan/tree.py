@@ -297,6 +297,26 @@ class Tree:
             d.logical_size = sum(d.logical) + sum(c.logical_size for c in d.dirs)
             d.count = len(d.sizes) + sum(c.count for c in d.dirs)
 
+    def frees(self, dirs: Iterable[Dir], files: Iterable[tuple[Dir, int]] = ()) -> int:
+        """Return how much space is freed if ``dirs`` and ``files`` go, none inside another.
+
+        That's less than their size if files in them are clones of files that stay: a group of
+        clones is counted once, at its first copy, but the space is in use until the last one goes.
+        """
+        dirs, files = list(dirs), list(files)
+        inside = {id(d) for top in dirs for d in self.dirs(top)}
+        single = {(id(d), i) for d, i in files}
+
+        def goes(c: Clone) -> bool:
+            return id(c.dir) in inside or (id(c.dir), c.index) in single
+
+        kept = 0
+        for group in self.clones.groups.values():
+            counted = sum(c.dir.sizes[c.index] for c in group if goes(c))
+            if counted and not all(goes(c) for c in group):
+                kept += counted
+        return sum(d.size for d in dirs) + sum(d.sizes[i] for d, i in files) - kept
+
     def remove_file(self, d: Dir, index: int) -> None:
         """Drop file ``index`` of folder ``d`` (after it was moved to the Trash), updating parents."""
         clone_id = self.clones.drop_file(d, index)

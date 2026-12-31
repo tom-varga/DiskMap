@@ -544,8 +544,10 @@ Timings on Macintosh HD (2.57M files, 340k folders), measured 2026-10-31:
 - A live map that fills in during the scan.
 - Counting changed copies of clones by their private space (`ATTR_CMNEXT_PRIVATESIZE`), so a copy
   that's mostly shared isn't counted in full.
-- Suggestions for known space hogs, a collect-then-trash basket, marking iCloud-only files, and a
-  low-space warning in the menu bar (ideas from 2026-10-31, not chosen yet).
+- Suggestions for known space hogs, and a low-space warning in the menu bar (ideas from
+  2026-10-31, not chosen yet).
+- ~~A collect-then-trash basket~~, ~~marking iCloud-only files~~ and ~~a summary of what grew~~:
+  done in December 2026.
 - ~~APFS clone awareness~~: done after v1 (see "Found by the acceptance test").
 
 ## Risks and things to check

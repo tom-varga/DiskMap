@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import growth
+from ..growth import Growth
 from ..scan import access, cloud, store, volumes
 from ..units import fmt_count, fmt_size
 from . import themed
@@ -98,6 +100,40 @@ class LocationTile(QFrame):
             self.clicked.emit(self.path)
 
 
+#: Lines shown under What Changed, for the newest scans.
+GROWTH_LINES = 4
+
+
+def growth_text(g: Growth, name: str) -> str:
+    """Say in one line, as rich text, how much ``name`` grew or shrank."""
+    since = when(g.then_at)
+    since = since[0].lower() + since[1:]  # "today 09:10", not "Today 09:10"
+    if not g.is_noticeable:
+        return f"<b>{html.escape(name)}</b> uses about the same as {since}"
+    more = "more" if g.change > 0 else "less"
+    text = f"<b>{html.escape(name)}</b> uses <b>{fmt_size(abs(g.change))} {more}</b> than {since}"
+    return text + (f", mostly in “{html.escape(g.where_name)}”" if g.where else "")
+
+
+class GrowthLine(QFrame):
+    """How much one disk or folder grew or shrank, with a button to see where."""
+
+    def __init__(self, g: Growth, name: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.growth = g
+        self.text = QLabel(growth_text(g, name))
+        self.text.setTextFormat(Qt.TextFormat.RichText)
+        self.text.setWordWrap(True)
+        self.text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.text.setToolTip(g.where)
+        self.show_button = QPushButton("Show")
+        self.show_button.setToolTip("Show what grew and what shrank on the map")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 2, 0, 2)
+        row.addWidget(self.text, 1)
+        row.addWidget(self.show_button)
+
+
 #: The page's width at which the location tiles go into two columns: two tiles, the Recent Scans
 #: list at its narrowest, and the margins and gaps between.
 TWO_COLUMNS = 900
@@ -116,6 +152,8 @@ class HomePage(QWidget):
     updateChecksChosen = Signal(bool)
     #: Open the page to download a newer version from.
     downloadRequested = Signal()
+    #: Show on the map what changed since an earlier scan (a Growth).
+    growthRequested = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -172,6 +210,14 @@ class HomePage(QWidget):
         left = QVBoxLayout()
         left.addWidget(_heading("Locations"))
         left.addLayout(self.locations)
+        # What grew or shrank since earlier scans, filled in as it's worked out.
+        self.growth_box = QWidget()
+        self._growth_rows = QVBoxLayout(self.growth_box)
+        self._growth_rows.setContentsMargins(0, 14, 0, 0)
+        self._growth_rows.addWidget(_heading("What Changed"))
+        self.growth_lines: list[GrowthLine] = []
+        self.growth_box.hide()
+        left.addWidget(self.growth_box)
         left.addStretch(1)
 
         self.recents = QTreeWidget()
@@ -221,6 +267,12 @@ class HomePage(QWidget):
         self._cloud_free: int | None = None
         self._quota = QProcess(self)
         self._quota.finished.connect(self._read_quota)
+        #: Works out what changed for one saved scan at a time, in a process of its own.
+        self._growing = QProcess(self)
+        self._growing.finished.connect(self.check_growth)
+        self._growing.errorOccurred.connect(self._growth_not_started)
+        #: The scans it was started for, by root, time and size: each is tried once.
+        self._growth_tried: set[tuple[str, float, int]] = set()
         self.refresh()
 
     def ask_about_updates(self) -> None:
@@ -262,6 +314,49 @@ class HomePage(QWidget):
         self._fill_locations(by_root)
         self._fill_recents(saved)
         self._show_access()
+        self._show_growth(saved)
+
+    def check_growth(self) -> None:
+        """Show what's been worked out about what changed, and work out what hasn't."""
+        self._show_growth(store.list_saved())
+
+    def stop_growth(self) -> None:
+        """Stop working out what changed, because the app is quitting."""
+        self._growing.blockSignals(True)
+        self._growing.kill()
+        self._growing.waitForFinished(1000)
+
+    def _growth_not_started(self, error: QProcess.ProcessError) -> None:
+        if error == QProcess.ProcessError.FailedToStart:  # otherwise ``finished`` follows
+            self.check_growth()
+
+    def _show_growth(self, saved: list[store.Saved]) -> None:
+        for line in self.growth_lines:
+            self._growth_rows.removeWidget(line)
+            line.deleteLater()
+        self.growth_lines = []
+        for s in saved:
+            g = growth.load(s)
+            if g is None:
+                self._work_out_growth(s)
+            elif len(self.growth_lines) < GROWTH_LINES:
+                line = GrowthLine(g, volumes.display_name(s.real_root, s.display_root))
+                line.show_button.clicked.connect(lambda _=False, g=g: self.growthRequested.emit(g))
+                self.growth_lines.append(line)
+                self._growth_rows.addWidget(line)
+        self.growth_box.setVisible(bool(self.growth_lines))
+
+    def _work_out_growth(self, s: store.Saved) -> None:
+        key = (s.real_root, s.scanned_at, s.size)
+        if (
+            key in self._growth_tried
+            or self._growing.state() != QProcess.ProcessState.NotRunning
+            or growth.earlier_scan(s) is None
+        ):
+            return
+        self._growth_tried.add(key)
+        program, *arguments = access.growth_command(s.real_root)
+        self._growing.start(program, arguments)
 
     def _fill_locations(self, by_root: dict[str, store.Saved]) -> None:
         for tile in self.tiles:
@@ -405,6 +500,7 @@ class HomePage(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
             store.remove_history(s.real_root)
+        growth.remove(s.real_root)
         store.remove(s.path)
         self.refresh()
 

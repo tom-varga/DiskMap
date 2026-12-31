@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gc
 import heapq
 import json
 import os
@@ -15,7 +16,7 @@ from typing import BinaryIO
 
 import click
 
-from . import __version__, cleanup
+from . import __version__, cleanup, growth
 from .layout import caches as known
 from .scan import access, bulk, fallback, store, volumes, walker
 from .scan.tree import Dir, Tree, join
@@ -352,6 +353,18 @@ def access_cmd(open_settings: bool) -> None:
         )
     if open_settings:
         access.open_full_disk_access_settings()
+
+
+@main.command(name="growth-worker", hidden=True)
+@click.argument("real_root")
+def growth_worker(real_root: str) -> None:
+    """Work out what changed in REAL_ROOT since an earlier scan, for the home page."""
+    os.nice(10)  # nobody is waiting for it
+    gc.disable()  # it would go over millions of folders again and again, and the process ends soon
+    try:
+        growth.work_out(real_root)
+    except (OSError, ValueError) as e:
+        raise click.ClickException(str(e)) from e
 
 
 @main.command(name="scan-worker", hidden=True)

@@ -12,6 +12,8 @@ src/diskmap/
   clonify.py        Replace Copies with Clones: clonefile, copyfile, renamex_np (another of them)
   cleanup.py        cleaning caches: checks each on the disk (git for worktrees), then the Trash
   settings.py       Settings: the ignore list, as JSON in Application Support
+  basket.py         the cleanup basket: what's in it, checking it on the disk, then the Trash
+  growth.py         what changed since an earlier scan, in one line, for the home page
   updates.py        whether there's a newer release: what to ask GitHub, reading its answer
   units.py          size and count formatting
   layout/
@@ -37,6 +39,7 @@ src/diskmap/
       compare.py      comparing with an earlier scan
       duplicates.py   finding duplicates, Replace Copies with Clones
       caches.py       cleaning the caches ticked: check, ask, move
+      baskets.py      the cleanup basket: adding, taking out, check, ask, move
       updates.py      Check for Updates, and the daily check if it's on
       listing.py      the list panel and what its rows do
     home.py         HomePage: location tiles, Recent Scans, the access banner
@@ -231,6 +234,15 @@ The status bar only shows with the map. The Go, Item and View actions only work 
   shown root and the totals. A location tile says when it was last scanned, by matching
   `scan_target(path)` against those headers.
 - **Remove deletes DiskMap's saved scan file** and nothing else.
+- **The basket** (`basket.Basket`) holds paths, not `Dir`s, so it survives a rescan;
+  `Basket.held(tree)` finds them again and drops what's gone. Moving works like cleaning caches: a
+  job checks (`basket.plan`), the window asks, another job moves. `Tree.frees` allows for clones of
+  files that stay.
+- **What Changed** is worked out by a separate process (`growth-worker`), started by `HomePage`:
+  loading two scans of a whole disk would hold the `JobRunner` for seconds, and Python's garbage
+  collector mustn't run on a second thread beside Qt (see `jobs.py`). The answer is kept beside the
+  saved scan as `.growth.json`, and is ignored once the scan or the earlier one changes. Folders
+  unreadable in either scan are left out, or a first scan as administrator would look like growth.
 - **Checking for updates** runs `curl`, since the packaged Python has no certificates of its own.
   Only `tag_name` is read from the answer, and the download page's address is fixed in `updates.py`.
   The daily check runs only if `Settings.update_checks` is "on". `run_gui` starts it, not

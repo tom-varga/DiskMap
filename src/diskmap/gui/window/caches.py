@@ -92,7 +92,7 @@ class CleaningCaches(WindowBase):
             freed = cleanup.forget(tree, outcomes)
 
         self.map.select(None)
-        self._change_keeping_place(tree, change, _left_showing(self.map.top, gone))
+        self._change_keeping_place(tree, change, left_showing(self.map.top, gone))
         self.info.setText(
             f"Moved {fmt_count(len(gone), 'folder')} to the Trash. Emptying the Trash frees "
             f"about {fmt_size(freed)}."
@@ -107,7 +107,7 @@ class CleaningCaches(WindowBase):
             )
 
 
-def _left_showing(top: Dir | None, gone: list[Dir]) -> Dir | None:
+def left_showing(top: Dir | None, gone: list[Dir]) -> Dir | None:
     """Return the nearest folder to ``top`` that's still there without the folders ``gone``."""
     while top is not None and any(within(top, d) for d in gone):
         top = top.parent

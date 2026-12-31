@@ -162,6 +162,11 @@ def worker_command(
     ]
 
 
+def growth_command(real_root: str) -> list[str]:
+    """Return the command that works out what changed in a saved scan (see diskmap.growth)."""
+    return [*_worker_base(), "growth-worker", real_root]
+
+
 def folders_command(
     folders: str, out_dir: str, threads: int, progress: str | None = None, stop: str | None = None
 ) -> list[str]:

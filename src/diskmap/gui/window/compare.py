@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from ...growth import Growth
 from ...layout import changes
 from ...layout.changes import Comparison
 from ...scan import store
@@ -75,6 +76,27 @@ class Comparing(WindowBase):
         self.runner.start("compare-load", f"load {path}", _earlier_job, Path(path))
         self._update_earlier()
         self._update_actions()
+
+    def show_growth(self, wanted: Growth) -> None:
+        """Open the scan a line under What Changed is about, showing what changed on the map."""
+        if not self.runner.is_running():
+            self._growth_wanted = wanted  # shown once the scan has loaded: see _on_finished
+            self.open_path(wanted.display_root)
+
+    def _show_growth(self, wanted: Growth) -> None:
+        tree = self.tree
+        if tree is None or (tree.real_root, tree.scanned_at) != (
+            wanted.real_root,
+            wanted.scanned_at,
+        ):
+            return  # the saved scan couldn't be read, so it's being made again
+        where = tree.find(wanted.where) if wanted.where else None
+        if where is not None:
+            self.zoom_to(where)
+        if not self.act_show_list.isChecked():
+            self.act_show_list.trigger()
+        self.panel.tabs.setCurrentWidget(self.panel.changes)
+        self.compare_with(wanted.then_path)
 
     def _compare_again(self) -> None:
         """Work out the comparison for the tree as it is now, a slice at a time."""

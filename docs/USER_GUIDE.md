@@ -22,6 +22,7 @@ and after it asks you:
 - [What changed since an earlier scan](#what-changed-since-an-earlier-scan)
 - [Finding duplicates](#finding-duplicates)
 - [Doing something with an item](#doing-something-with-an-item)
+- [The cleanup basket](#the-cleanup-basket)
 - [iCloud Drive](#icloud-drive)
 - [What the sizes mean](#what-the-sizes-mean)
 - [Seeing everything](#seeing-everything)
@@ -47,6 +48,12 @@ come back to it.
   - **Rescan** scans it again.
   - **Remove** forgets the saved scan, and the earlier scans kept with it (it asks first if there
     are any). Nothing on the disk is touched.
+- **What Changed** says how much each disk or folder grew or shrank, and the folder most of the
+  change is in, such as "12 GB more than 23 Dec 2026, mostly in Movies". It compares the newest scan
+  with the last one from about a day or more before it. Click **Show** to see the change on the map
+  (see [What changed since an earlier scan](#what-changed-since-an-earlier-scan)). It's worked out
+  in the background, so it can take a few seconds to appear after a scan, and there's nothing to
+  say until something has been scanned twice.
 - **New Scan…** (⌘N) lets you pick any folder to scan.
 - **The banner at the top** says whether DiskMap can see everything (see
   [Seeing everything](#seeing-everything)).
@@ -217,8 +224,8 @@ what shrank, what's new and what's gone.
   row, clicking it and double-clicking it work as in the Largest tab.
 - **Stop:** choose **File ▸ Stop Comparing**, or **Don't compare** in the Changes tab.
 
-Comparing a scan made as an administrator with one that wasn't can look odd: folders only an
-administrator can read show up as new. Compare scans made the same way.
+A folder that could be read in only one of the two scans can't be compared, so it's left out of the
+totals. That's common when one of them was made as an administrator, since it reads more.
 
 ## Finding duplicates
 
@@ -308,11 +315,30 @@ Select a block, then use the **Item** menu or right-click it:
 | **Ignore This Folder** | Adds the folder to the ignore list (see [The ignore list](#the-ignore-list)). |
 | **Ignore Everything Named "…"** | Ignores everything with that name, anywhere. |
 | **Move to Trash…** (⌘⌫) | Moves the item to the Trash, after asking. The map and the saved scan update straight away. It's off for anything inside an app or a library (such as a Photos library), since removing one file from inside could damage it; the menu says which. Moving the whole app or library to the Trash still works. |
+| **Add to Basket** (⌘B) | Collects the item, to move to the Trash later with others (see [The cleanup basket](#the-cleanup-basket)). |
 | **Find Duplicates in "…"** | Looks for identical files in the selected folder, or the one the map shows (see [Finding duplicates](#finding-duplicates)). |
 
 The disk or folder you scanned can't be moved to the Trash from its own map.
 
 **Moving to the Trash doesn't free the space yet.** The space comes back when you empty the Trash.
+
+## The cleanup basket
+
+Collect things as you look around, then move them to the Trash together, instead of deciding about
+each one on the spot. Nothing in the basket is changed until you say so.
+
+- **Add:** select something on the map or in a list, and choose **Item ▸ Add to Basket** (⌘B), or
+  right-click it. Adding a folder covers everything in it. Things inside an app or a library can't
+  be added, as with Move to Trash.
+- **Look:** a button at the bottom of the window shows how many items there are, and how much they
+  take. Click it, or choose **View ▸ Cleanup Basket** (⇧⌘B), to see them in the **Basket** tab.
+- **Take out:** choose **Take Out of Basket** (⌘B again), or press **delete** in the Basket tab. The
+  item stays on the disk.
+- **Move … to Trash…** checks everything on the disk again, then asks once, naming the largest items
+  and how much space they free. A file that has changed since the scan is left alone, and DiskMap
+  says so: rescan its folder first if you still want it gone.
+
+Each disk or folder you scan has its own basket. Baskets are empty again when DiskMap quits.
 
 ## iCloud Drive
 
@@ -472,6 +498,8 @@ or your files is sent. DiskMap doesn't go online for anything else.
 | ⇧⌘R | Show in Finder |
 | ⌥⌘C | Copy Path |
 | ⌥⌘R | Rescan This Folder |
+| ⌘B | Add to Basket, or Take Out of Basket |
+| ⇧⌘B | Cleanup Basket |
 | ⌘⌫ | Move to Trash… (in the Largest and Duplicates lists, **delete** alone) |
 | Escape | Clear the selection |
 | ⌘, | Settings… |
